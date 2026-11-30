@@ -144,6 +144,8 @@ fn original_owner_of(weapon_kind: i32) -> Option<&'static str> {
         0x177 => "kamui",        // WEAPON_KIND_KAMUI_WATERDRAGON -> kamui_weapon
         // Spawn (Netro)
         0x15 => "mario",         // WEAPON_KIND_MARIO_FIREBALL    -> ganon_necroblast
+        // Hulk
+        0x12f => "koopajr",      // WEAPON_KIND_KOOPAJR_CANNONBALL -> donkey_boulder
         _ => return None,
     })
 }
@@ -155,6 +157,7 @@ fn owner_info(owner: &str) -> Option<(i32, i32)> {
         "dedede" => (0x2a, 8 + 1),
         "kamui" => (0x3f, 4 + 1),
         "ganon" => (0x18, 1 + 1),
+        "donkey" => (0x01, 0 + 1),
         _ => return None,
     })
 }
