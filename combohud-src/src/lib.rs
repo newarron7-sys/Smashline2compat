@@ -19,6 +19,7 @@ use smash::app::*;
 use smash::lib::lua_const::*;
 use smash::lua2cpp::*;
 use smash::phx::{Hash40, Vector3f};
+use smash::lib::L2CValue;
 use smashline::*;
 use smash_script::*;
 
@@ -118,9 +119,14 @@ struct Cfg {
     vie_x2: f32,
     vie_bord: f32,
     vie_retard: i32,
+    /// Endurance : à chaque stock (pas seulement la dernière), le perso à 0 PV est éjecté au ralenti, reste, puis disparaît
+    ko: bool,
+    ko_duree: i32,
+    ko_ralenti: i32,
+    ko_ralenti_force: i32,
 }
 
-const DEFAULT: Cfg = Cfg { enabled: true, x: 0.04, y: 0.40, size: 0.13, side: 0, z: 1.0, quad: 6.5, min_hits: 2, linger: 60, grace: 20, grace_cpu: -1, spacing: 1.0, cpu: true, debug: false, test: false, aspect: 3.5, counter: true, counter_x: 0.10, counter_y: 0.275, counter_size: 0.11, counter_sound: true, counter_test: false, counter_duree: 92, break_hits: 15, danger_hits: 30, danger_spike: true, parry_quake: true, cutin_hits: 25, effets: true, contre: true, contre_zoom: true, parry_paralysie: 1, parry_paralysie_degats: 4.0, parry_crumple: true, parry_danger: true, parry_renvoi: true, parry_focus: true, focus_size: 0.07, focus_y: 0.275, focus_duree: 60, focus_zoom: 1.5, focus_gel: 20, focus_sombre: 0.5, focus_traits: true, parry_zoom: 1.3, parry_zoom_duree: 14, danger_size: 0.13, danger_y: 0.47, stun_hits: 15, adv_size: 0.05, adv_dy: 0.085, adv_duree: 0, vie: true, vie_y: 0.232, vie_w: 0.20, vie_h: 0.018, vie_x1: 0.175, vie_x2: 0.808, vie_bord: 0.004, vie_retard: 40 };
+const DEFAULT: Cfg = Cfg { enabled: true, x: 0.04, y: 0.40, size: 0.13, side: 0, z: 1.0, quad: 6.5, min_hits: 2, linger: 60, grace: 20, grace_cpu: -1, spacing: 1.0, cpu: true, debug: false, test: false, aspect: 3.5, counter: true, counter_x: 0.10, counter_y: 0.275, counter_size: 0.11, counter_sound: true, counter_test: false, counter_duree: 92, break_hits: 15, danger_hits: 30, danger_spike: true, parry_quake: true, cutin_hits: 25, effets: true, contre: true, contre_zoom: true, parry_paralysie: 1, parry_paralysie_degats: 4.0, parry_crumple: true, parry_danger: true, parry_renvoi: true, parry_focus: true, focus_size: 0.07, focus_y: 0.275, focus_duree: 60, focus_zoom: 1.5, focus_gel: 20, focus_sombre: 0.5, focus_traits: true, parry_zoom: 1.3, parry_zoom_duree: 14, danger_size: 0.13, danger_y: 0.47, stun_hits: 15, adv_size: 0.05, adv_dy: 0.085, adv_duree: 0, vie: true, vie_y: 0.232, vie_w: 0.20, vie_h: 0.018, vie_x1: 0.175, vie_x2: 0.808, vie_bord: 0.004, vie_retard: 40, ko: true, ko_duree: 180, ko_ralenti: 60, ko_ralenti_force: 2 };
 static mut CFG: Cfg = DEFAULT;
 static mut CFG_RELOADED: bool = false;
 static mut ONLY: Vec<String> = Vec::new();
@@ -192,7 +198,11 @@ advantage_hits = 15\nadv_size = 0.05\nadv_dy = 0.085\n# adv_duree : temps d'affi
 # --- JAUGE DE VIE (mode Endurance seulement) ---\n\
 # vie : 1 = activée · vie_x1 / vie_x2 : centre de la jauge du joueur de gauche / de droite (0 = bord gauche, 1 = bord droit)\n\
 # vie_y : hauteur (0 = haut, 1 = bas) · vie_w : longueur · vie_h : épaisseur · vie_bord : contour noir · vie_retard : images avant que la partie blanche (dégâts reçus) se vide\n\
-vie = 1\nvie_x1 = 0.175\nvie_x2 = 0.808\nvie_y = 0.232\nvie_w = 0.20\nvie_h = 0.018\nvie_bord = 0.004\nvie_retard = 40\n";
+vie = 1\nvie_x1 = 0.175\nvie_x2 = 0.808\nvie_y = 0.232\nvie_w = 0.20\nvie_h = 0.018\nvie_bord = 0.004\nvie_retard = 40\n\
+# --- KO EN ENDURANCE (toutes les stocks) ---\n\
+# ko : 1 = à 0 PV, même s'il reste des stocks, le perso est éjecté au ralenti, reste sur le terrain puis disparaît\n\
+# ko_duree : images entre le KO et la disparition (60 = 1 s) · ko_ralenti : durée du ralenti (0 = pas de ralenti) · ko_ralenti_force : 2 = 2 fois plus lent\n\
+ko = 1\nko_duree = 180\nko_ralenti = 60\nko_ralenti_force = 2\n";
 
 unsafe fn load_cfg() {
     let mut c = DEFAULT;
@@ -308,6 +318,10 @@ unsafe fn load_cfg() {
                     "vie_x2" => c.vie_x2 = f,
                     "vie_bord" => c.vie_bord = f.max(0.0),
                     "vie_retard" => c.vie_retard = (f as i32).max(0),
+                    "ko" => c.ko = f != 0.0,
+                    "ko_duree" => c.ko_duree = (f as i32).max(1),
+                    "ko_ralenti" => c.ko_ralenti = (f as i32).max(0),
+                    "ko_ralenti_force" => c.ko_ralenti_force = (f as i32).clamp(1, 8),
                     _ => {}
                 }
             }
@@ -875,6 +889,113 @@ unsafe fn vie_frame(boma: *mut BattleObjectModuleAccessor, me: usize) {
     vie_rect(boma, h3, cam, &c, fx, cy, fw, hh, 0.06, col, 1.0);
 }
 
+
+// ------------------------------------------------------------------ KO en Endurance à chaque stock
+
+/// images depuis que les PV sont à 0 (-1 = PV > 0)
+static mut KO_ZERO: [i32; 8] = [-1; 8];
+/// images depuis le KO retardé (-1 = aucun)
+static mut KO_T: [i32; 8] = [-1; 8];
+/// laisse passer la vraie mort (fin du délai)
+static mut KO_ALLOW: [bool; 8] = [false; 8];
+
+unsafe fn hp_of(me: usize) -> Option<f32> {
+    let mgr = FIGHTER_MANAGER;
+    if mgr.is_null() {
+        return None;
+    }
+    let info = FighterManager::get_fighter_information(mgr, FighterEntryID(me as i32));
+    if info.is_null() {
+        return None;
+    }
+    Some(FighterInformation::hit_point(info))
+}
+
+/// le jeu met le perso en « mort » : à 0 PV sur une stock qui n'est pas la dernière, il disparaît tout de suite.
+/// On le remplace par une éjection (le coup reçu) ; la vraie mort arrive ko_duree images plus tard.
+/// (À la dernière stock, le jeu fait déjà l'éjection au ralenti : la mort arrive bien après les PV à 0, on la laisse passer.)
+#[skyline::hook(replace = smash::lua2cpp::L2CFighterCommon_status_pre_Dead)]
+unsafe fn status_pre_dead_hook(fighter: &mut L2CFighterCommon) -> L2CValue {
+    let boma = fighter.module_accessor;
+    let c = CFG;
+    if c.ko && utility::get_category(&mut *boma) == *BATTLE_OBJECT_CATEGORY_FIGHTER && FighterUtil::is_hp_mode(boma) {
+        let me = entry(boma);
+        if me < 8 {
+            if KO_ALLOW[me] {
+                KO_ALLOW[me] = false;
+                KO_T[me] = -1;
+                return call_original!(fighter);
+            }
+            let hp = hp_of(me).unwrap_or(1.0);
+            let fresh = hp <= 0.0 && KO_ZERO[me] <= 5;
+            if KO_T[me] >= 0 || fresh {
+                if KO_T[me] < 0 {
+                    KO_T[me] = 0;
+                    if c.ko_ralenti > 0 {
+                        SlowModule::set_whole(boma, c.ko_ralenti_force as u8, c.ko_ralenti);
+                    }
+                    log(&format!("KO Endurance retardé : joueur {}", me + 1));
+                }
+                StatusModule::set_status_kind_interrupt(boma, *FIGHTER_STATUS_KIND_DAMAGE_FLY);
+                return 1.into();
+            }
+        }
+    }
+    call_original!(fighter)
+}
+
+fn nro_hook(info: &skyline::nro::NroInfo) {
+    if info.name == "common" {
+        skyline::install_hooks!(status_pre_dead_hook);
+    }
+}
+
+unsafe fn ko_frame(boma: *mut BattleObjectModuleAccessor, me: usize) {
+    if me >= 8 {
+        return;
+    }
+    let status = StatusModule::status_kind(boma);
+    if status == *FIGHTER_STATUS_KIND_REBIRTH || status == *FIGHTER_STATUS_KIND_ENTRY || !sv_information::is_ready_go() {
+        KO_T[me] = -1;
+        KO_ALLOW[me] = false;
+    }
+    let hp = if FighterUtil::is_hp_mode(boma) { hp_of(me).unwrap_or(1.0) } else { 1.0 };
+    if hp <= 0.0 {
+        KO_ZERO[me] = KO_ZERO[me].max(0) + 1;
+    } else {
+        KO_ZERO[me] = -1;
+    }
+    if KO_T[me] < 0 {
+        return;
+    }
+    if status == *FIGHTER_STATUS_KIND_DEAD {
+        return;
+    }
+    KO_T[me] += 1;
+    if KO_T[me] >= CFG.ko_duree {
+        KO_ALLOW[me] = true;
+        StatusModule::change_status_force(boma, *FIGHTER_STATUS_KIND_DEAD, false);
+        return;
+    }
+    // le corps reste inerte : éjecté, il retombe et reste au sol (on peut encore le frapper)
+    let inert = [
+        *FIGHTER_STATUS_KIND_DAMAGE_FLY, *FIGHTER_STATUS_KIND_DAMAGE_FLY_ROLL, *FIGHTER_STATUS_KIND_DAMAGE_FLY_METEOR,
+        *FIGHTER_STATUS_KIND_DAMAGE_FLY_REFLECT_LR, *FIGHTER_STATUS_KIND_DAMAGE_FLY_REFLECT_U, *FIGHTER_STATUS_KIND_DAMAGE_FLY_REFLECT_D,
+        *FIGHTER_STATUS_KIND_DAMAGE_FALL, *FIGHTER_STATUS_KIND_DAMAGE, *FIGHTER_STATUS_KIND_DAMAGE_AIR,
+        *FIGHTER_STATUS_KIND_DOWN, *FIGHTER_STATUS_KIND_DOWN_WAIT, *FIGHTER_STATUS_KIND_DOWN_WAIT_CONTINUE,
+        *FIGHTER_STATUS_KIND_DOWN_DAMAGE, *FIGHTER_STATUS_KIND_DOWN_REFLECT_LR,
+    ];
+    if !inert.contains(&status) {
+        if StatusModule::situation_kind(boma) == *SITUATION_KIND_GROUND {
+            StatusModule::change_status_force(boma, *FIGHTER_STATUS_KIND_DOWN_WAIT, false);
+        } else {
+            StatusModule::change_status_force(boma, *FIGHTER_STATUS_KIND_DAMAGE_FALL, false);
+        }
+    }
+    // pas de commande pendant ce temps
+    ControlModule::clear_command(boma, true);
+}
+
 // ------------------------------------------------------------------ chaque image, pour chaque perso
 
 // ------------------------------------------------------------------ COUNTER (parry)
@@ -1436,6 +1557,7 @@ unsafe extern "C" fn fighter_frame(fighter: &mut L2CFighterCommon) {
     let boma = fighter.module_accessor;
     let me = entry(boma);
     vie_frame(boma, me);
+    ko_frame(boma, me);
     let s = &mut ST[me];
     s.tick = s.tick.wrapping_add(1);
     let status = StatusModule::status_kind(boma);
@@ -1683,5 +1805,6 @@ pub fn main() {
         }
     }
     skyline::install_hooks!(notify_log_event_collision_hit, hit_absolute_hook, hit_absolute_joint_hook, set_shield_type_hook);
+    skyline::nro::add_hook(nro_hook).ok();
     Agent::new("fighter").on_line(Main, fighter_frame).install();
 }
