@@ -1,0 +1,1687 @@
+#![feature(proc_macro_hygiene)]
+#![feature(simd_ffi)]
+#![allow(unused, non_snake_case, non_upper_case_globals, static_mut_refs, unused_unsafe, unused_must_use)]
+
+//! Compteur de combo façon Guilty Gear (« 12 HIT » + bandeau « COMBO ») pour TOUS les persos.
+//!
+//! - Détection des coups : crochet sur la fonction du jeu qui annonce « l'attaquant X a touché
+//!   le défenseur Y » (même technique que M&L Combo FX / Bayonetta Combo Points / HDR).
+//!   Les projectiles comptent pour le perso qui les a tirés.
+//! - Le combo continue tant que l'adversaire ne peut pas agir (étourdi, saisi, au sol, trébuche).
+//! - Affichage : des effets « système » (sys_combohud_d0 … d9, sys_combohud_hit, sys_combohud_combo)
+//!   ajoutés au fichier d'effets commun (effect/system/common/ef_common.eff), placés chaque image
+//!   devant la caméra, du côté du joueur (joueur 1 à gauche, joueur 2 à droite…).
+//! - Réglages sans recompiler : sd:/ultimate/combo_hud/config.txt (créé au premier lancement).
+
+use core::arch::aarch64::float32x4_t;
+use smash::app::lua_bind::*;
+use smash::app::*;
+use smash::lib::lua_const::*;
+use smash::lua2cpp::*;
+use smash::phx::{Hash40, Vector3f};
+use smashline::*;
+use smash_script::*;
+
+extern "C" {
+    /// Zone visible par la caméra : [gauche, droite, haut, bas]
+    #[link_name = "\u{1}_ZN3app6camera16get_camera_rangeEv"]
+    fn get_camera_range() -> float32x4_t;
+    /// lib::Singleton<app::FighterManager>::instance_
+    #[link_name = "_ZN3lib9SingletonIN3app14FighterManagerEE9instance_E"]
+    static FIGHTER_MANAGER: *mut smash::app::FighterManager;
+}
+
+// ------------------------------------------------------------------ réglages
+
+#[derive(Clone, Copy)]
+struct Cfg {
+    enabled: bool,
+    x: f32,
+    y: f32,
+    size: f32,
+    /// 0 = automatique (joueurs 1, 3, 5, 7 à gauche ; 2, 4, 6, 8 à droite), 1 = tous à gauche, 2 = tous à droite
+    side: i32,
+    z: f32,
+    quad: f32,
+    min_hits: u32,
+    linger: i32,
+    /// images de tolérance après la fin de l'étourdissement de l'adversaire
+    grace: i32,
+    grace_cpu: i32,
+    spacing: f32,
+    /// 1 = aussi pour les ordinateurs
+    cpu: bool,
+    /// 1 = écrit ultimate/combo_hud/log.txt
+    debug: bool,
+    /// 1 = affiche en permanence un faux compteur (gauche = effets A, droite = effets B)
+    test: bool,
+    /// largeur / hauteur du rectangle de base de l'effet (le texte M&L d'origine fait 1680×480)
+    aspect: f32,
+    /// COUNTER façon Strive quand quelqu'un réussit un parry (bouclier parfait)
+    counter: bool,
+    counter_x: f32,
+    counter_y: f32,
+    counter_size: f32,
+    counter_sound: bool,
+    counter_test: bool,
+    /// durée d'affichage du COUNTER en images (60 = 1 s)
+    counter_duree: i32,
+    /// son de bouclier cassé quand le combo atteint ce nombre de coups (0 = jamais)
+    break_hits: u32,
+    /// son « DANGER » + 2 tremblements de caméra quand le combo atteint ce nombre de coups (0 = jamais)
+    danger_hits: u32,
+    /// son « DANGER » quand on spike (météore) quelqu'un
+    danger_spike: bool,
+    /// la caméra tremble au parry
+    parry_quake: bool,
+    /// portrait de Final Smash du joueur (chara_6) + son quand le combo atteint ce nombre de coups (0 = jamais)
+    cutin_hits: u32,
+    /// contre réussi (Ike, Marth, Little Mac…) : COUNTER + portrait de Final Smash
+    contre: bool,
+    /// le coup du contre touche : zoom de coup critique
+    contre_zoom: bool,
+    /// parry : l'adversaire qui a frappé le bouclier est paralysé ce nombre d'images (0 = non)
+    parry_paralysie: i32,
+    /// dégâts du coup de paralysie (vraie paralysie du jeu ; plus de dégâts = paralysie plus longue)
+    parry_paralysie_degats: f32,
+    parry_crumple: bool,
+    parry_danger: bool,
+    parry_renvoi: bool,
+    parry_focus: bool,
+    focus_size: f32,
+    focus_y: f32,
+    focus_duree: i32,
+    focus_zoom: f32,
+    focus_gel: i32,
+    focus_sombre: f32,
+    focus_traits: bool,
+    /// parry : zoom de la caméra sur le perso (0 = non) et durée du zoom en images
+    parry_zoom: f32,
+    parry_zoom_duree: i32,
+    /// texte DANGER (police du COUNTER) : hauteur et hauteur à l'écran
+    danger_size: f32,
+    danger_y: f32,
+    /// « STUN! » + étoiles sur l'adversaire à ce nombre de coups (0 = jamais)
+    stun_hits: u32,
+    /// taille de « ADVANTAGE!! » et décalage sous le COUNTER
+    adv_size: f32,
+    adv_dy: f32,
+    adv_duree: i32,
+    /// 0 = coupe tous les effets « hype » (tremblements, DANGER, portrait)
+    effets: bool,
+    /// jauge de vie en mode Endurance (sous les stocks)
+    vie: bool,
+    vie_y: f32,
+    vie_w: f32,
+    vie_h: f32,
+    vie_x1: f32,
+    vie_x2: f32,
+    vie_bord: f32,
+    vie_retard: i32,
+}
+
+const DEFAULT: Cfg = Cfg { enabled: true, x: 0.04, y: 0.40, size: 0.13, side: 0, z: 1.0, quad: 6.5, min_hits: 2, linger: 60, grace: 20, grace_cpu: -1, spacing: 1.0, cpu: true, debug: false, test: false, aspect: 3.5, counter: true, counter_x: 0.10, counter_y: 0.275, counter_size: 0.11, counter_sound: true, counter_test: false, counter_duree: 92, break_hits: 15, danger_hits: 30, danger_spike: true, parry_quake: true, cutin_hits: 25, effets: true, contre: true, contre_zoom: true, parry_paralysie: 1, parry_paralysie_degats: 4.0, parry_crumple: true, parry_danger: true, parry_renvoi: true, parry_focus: true, focus_size: 0.07, focus_y: 0.275, focus_duree: 60, focus_zoom: 1.5, focus_gel: 20, focus_sombre: 0.5, focus_traits: true, parry_zoom: 1.3, parry_zoom_duree: 14, danger_size: 0.13, danger_y: 0.47, stun_hits: 15, adv_size: 0.05, adv_dy: 0.085, adv_duree: 0, vie: true, vie_y: 0.232, vie_w: 0.20, vie_h: 0.018, vie_x1: 0.175, vie_x2: 0.808, vie_bord: 0.004, vie_retard: 40 };
+static mut CFG: Cfg = DEFAULT;
+static mut CFG_RELOADED: bool = false;
+static mut ONLY: Vec<String> = Vec::new();
+/// son joué au parry et au palier de coups (nom du son dans la banque se_common)
+static mut SE_NAME: String = String::new();
+/// durée maximale du son (en images) avant de le couper
+static mut SE_LEN: i32 = 0;
+/// son « DANGER » (celui du final zoom dans ton mod de sons)
+static mut SE_DANGER: String = String::new();
+/// son du portrait de Final Smash
+static mut SE_CUTIN: String = String::new();
+static mut SE_FOCUS: String = String::new();
+/// paliers DANGER (ex. 30, 50, 65, 75)
+static mut DANGER_LIST: Vec<u32> = Vec::new();
+static mut ADV_LIST: Vec<u32> = Vec::new();
+static mut BREAK_LIST: Vec<u32> = Vec::new();
+
+const DIR: &str = "sd:/ultimate/combo_hud";
+const CFG_PATH: &str = "sd:/ultimate/combo_hud/config.txt";
+const CFG_TEXT: &str = "# Compteur de combo façon Guilty Gear, pour tous les persos. Modifie puis relance un match.\n\
+# x / y : position (0 = bord gauche / haut de l'écran, 1 = bord droit / bas) — pas trop haut, l'UHD est en haut\n\
+# size : hauteur des chiffres (part de la hauteur de l'écran)\n\
+# side : 0 = auto (joueur 1 à gauche, joueur 2 à droite…), 1 = tous à gauche, 2 = tous à droite\n\
+# z : décalage vers la caméra (garde 1 : plus grand, le compteur glisse vers les bords et bouge avec le zoom) · quad : si tout est trop GROS, augmente quad (ex. 9) ; trop PETIT, baisse-le (ex. 5)\n\
+# aspect : si les chiffres sont trop LARGES, augmente aspect (ex. 4) ; trop ÉTROITS, baisse-le (ex. 3)\n\
+# min_hits : coups minimum pour l'afficher · linger : images d'affichage après le combo\n\
+# grace : délai (en images, 60 = 1 s) accordé après que l'adversaire peut de nouveau bouger pour placer le coup suivant\n\
+# grace_cpu : le même délai mais pour les combos des ordinateurs (vide ou -1 = comme grace)\n\
+# spacing : écart entre les chiffres (1 = normal, 1.2 pour la police Strive)\n\
+# cpu : 1 = aussi pour les ordinateurs, 0 = seulement les joueurs humains\n\
+# persos : vide = tous ; sinon la liste des persos concernés, ex. : persos = ike, mario, ken\n\
+# test : 1 = faux compteur « 12 » permanent à gauche (pour régler la place et la taille) · debug : 1 = écrit log.txt\n\
+enabled = 1\nx = 0.04\ny = 0.40\nsize = 0.13\nside = 0\nz = 1\nquad = 6.5\naspect = 3.5\nmin_hits = 2\nlinger = 60\ngrace = 20\ngrace_cpu = 30\nspacing = 1\ncpu = 1\npersos =\ntest = 0\ndebug = 0\n\
+# --- COUNTER (parry / bouclier parfait) ---\n\
+# counter : 1 = activé · counter_x / counter_y : centre du COUNTER du joueur 1 (le joueur 2 est en miroir à droite)\n\
+# counter_size : hauteur (part de l'écran) · counter_sound : 1 = son (voir « son ») au parry · counter_test : 1 = un COUNTER toutes les 2,5 s pour régler la place\n\
+counter = 1\ncounter_x = 0.10\ncounter_y = 0.275\ncounter_size = 0.11\ncounter_sound = 1\ncounter_test = 0\n\
+# counter_duree : durée d'affichage du COUNTER en images (60 = 1 s ; 92 = durée de Strive)\n\
+counter_duree = 92\n\
+# break_hits : le son est joué quand un combo atteint ces nombres de coups (liste possible, ex. 15, 25, 40 ; 0 = jamais)\n\
+# son : son joué au parry et à break_hits (se_common_dizzy = étourdi après un bouclier cassé) · son_duree : 0 = joué en entier (sinon coupé après ce nombre d'images)\n\
+break_hits = 15\nson = se_common_dizzy\nson_duree = 0\n\
+# --- DANGER ---\n\
+# son_danger : son joué quand on spike quelqu'un et à danger_hits coups (celui du final zoom de ton mod de sons)\n\
+# danger_hits : paliers où DANGER traverse l'écran + son DANGER + la caméra tremble 2 fois (vide = jamais) · danger_spike : 1 = son DANGER quand on spike\n\
+# danger_size : hauteur du texte DANGER · danger_y : hauteur à l'écran (0 = haut, 1 = bas)\n\
+# parry_quake : 1 = la caméra tremble au parry\n\
+son_danger = se_common_finishhit\ndanger_hits = 30, 50, 65, 75\ndanger_size = 0.13\ndanger_y = 0.47\ndanger_spike = 1\nparry_quake = 1\n\
+# cutin_hits : à ce nombre de coups, le portrait de Final Smash du joueur (chara_6) apparaît avec son_cutin (0 = jamais)\n\
+# effets : 0 = version « sans effets » (pas de tremblement, pas de DANGER, pas de portrait)\n\
+cutin_hits = 25\nson_cutin = se_common_final_cutin\neffets = 1\n\
+# contre : 1 = quand un contre se déclenche (Ike, Marth, Lucina, Roy, Chrom, Little Mac, Amphinobi, Shulk, Corrin, Peach, Daisy,\n\
+#   Lucario, Incineroar, Sephiroth, K. Rool, Palutena) : COUNTER + portrait de Final Smash · contre_zoom : 1 = zoom de coup critique quand le contre touche\n\
+contre = 1\ncontre_zoom = 1\n\
+# parry_paralysie : 1 = au parry, l'adversaire qui a frappé ton bouclier reçoit une vraie paralysie (0 = non)\n\
+# parry_paralysie_degats : dégâts du coup de paralysie (plus de dégâts = paralysie plus longue, ex. 3 à 8)\n\
+parry_paralysie = 1\nparry_paralysie_degats = 4\n\
+# parry_crumple : 1 = au parry, l'adversaire s'effondre (crumple), même loin (remplace la paralysie) · parry_danger : 1 = animation DANGER au parry\n\
+parry_crumple = 1\nparry_danger = 1\n\
+# parry_renvoi : 1 = le parry renvoie les projectiles à leur lanceur\n\
+parry_renvoi = 1\n\
+# parry_focus : 1 = à l'effondrement, arrêt sur image + écran assombri + zoom sur l'adversaire + FOCUS (violet) de son côté\n\
+# son_focus · focus_size · focus_y · focus_duree · focus_zoom · focus_gel (arrêt sur image) · focus_sombre (0 à 1) · focus_traits\n\
+parry_focus = 1\nson_focus = se_common_criticalhit\nfocus_size = 0.07\nfocus_y = 0.275\nfocus_duree = 60\nfocus_zoom = 1.5\nfocus_gel = 20\nfocus_sombre = 0.5\nfocus_traits = 1\n\
+# parry_zoom : zoom de la caméra sur le perso au parry (0 = non, 1.3 = léger, 2 = fort) · parry_zoom_duree : durée en images\n\
+parry_zoom = 1.3\nparry_zoom_duree = 14\n\
+# advantage_hits : à ces nombres de coups (liste possible, ex. 15, 25), « ADVANTAGE!! » (italique, violet) sous le COUNTER (0 = jamais) · adv_size : taille · adv_dy : écart sous le COUNTER\n\
+advantage_hits = 15\nadv_size = 0.05\nadv_dy = 0.085\n# adv_duree : temps d'affichage d'ADVANTAGE!! en images (60 = 1 s ; 0 = comme le COUNTER)\nadv_duree = 0\n\
+# --- JAUGE DE VIE (mode Endurance seulement) ---\n\
+# vie : 1 = activée · vie_x1 / vie_x2 : centre de la jauge du joueur de gauche / de droite (0 = bord gauche, 1 = bord droit)\n\
+# vie_y : hauteur (0 = haut, 1 = bas) · vie_w : longueur · vie_h : épaisseur · vie_bord : contour noir · vie_retard : images avant que la partie blanche (dégâts reçus) se vide\n\
+vie = 1\nvie_x1 = 0.175\nvie_x2 = 0.808\nvie_y = 0.232\nvie_w = 0.20\nvie_h = 0.018\nvie_bord = 0.004\nvie_retard = 40\n";
+
+unsafe fn load_cfg() {
+    let mut c = DEFAULT;
+    SE_NAME = String::from("se_common_dizzy");
+    SE_DANGER = String::from("se_common_finishhit");
+    SE_CUTIN = String::from("se_common_final_cutin");
+    SE_FOCUS = String::from("se_common_criticalhit");
+    DANGER_LIST = vec![30, 50, 65, 75];
+    ADV_LIST = vec![15];
+    BREAK_LIST = vec![15];
+    match std::fs::read_to_string(CFG_PATH) {
+        Ok(txt) => {
+            for line in txt.lines() {
+                let line = line.split('#').next().unwrap_or("");
+                let mut it = line.splitn(2, '=');
+                let (Some(k), Some(v)) = (it.next(), it.next()) else { continue };
+                let (k, v) = (k.trim(), v.trim());
+                if k == "son" {
+                    SE_NAME = v.to_string();
+                    continue;
+                }
+                if k == "danger_hits" {
+                    DANGER_LIST = v.split(|ch: char| ch == ',' || ch.is_whitespace()).filter_map(|x| x.trim().parse::<f32>().ok()).filter(|x| *x > 0.0).map(|x| x as u32).collect();
+                    continue;
+                }
+                if k == "break_hits" {
+                    BREAK_LIST = v.split(|ch: char| ch == ',' || ch.is_whitespace()).filter_map(|x| x.trim().parse::<f32>().ok()).filter(|x| *x > 0.0).map(|x| x as u32).collect();
+                    continue;
+                }
+                if k == "advantage_hits" || k == "stun_hits" {
+                    ADV_LIST = v.split(|ch: char| ch == ',' || ch.is_whitespace()).filter_map(|x| x.trim().parse::<f32>().ok()).filter(|x| *x > 0.0).map(|x| x as u32).collect();
+                    continue;
+                }
+                if k == "son_focus" {
+                    SE_FOCUS = v.to_string();
+                    continue;
+                }
+                if k == "son_cutin" {
+                    SE_CUTIN = v.to_string();
+                    continue;
+                }
+                if k == "son_danger" {
+                    SE_DANGER = v.to_string();
+                    continue;
+                }
+                if k == "son_duree" {
+                    if let Ok(n) = v.parse::<i32>() { SE_LEN = n.max(0); }
+                    continue;
+                }
+                if k == "persos" {
+                    ONLY = v.split(|ch: char| ch == ',' || ch.is_whitespace()).filter(|s| !s.is_empty()).map(|s| s.to_lowercase()).collect();
+                    continue;
+                }
+                let Ok(f) = v.parse::<f32>() else { continue };
+                match k {
+                    "enabled" => c.enabled = f != 0.0,
+                    "x" => c.x = f,
+                    "y" => c.y = f,
+                    "size" => c.size = f,
+                    "side" => c.side = f as i32,
+                    "z" => c.z = f,
+                    "quad" if f > 0.0 => c.quad = f,
+                    "min_hits" => c.min_hits = f.max(1.0) as u32,
+                    "linger" => c.linger = f as i32,
+                    "grace" => c.grace = (f as i32).max(0),
+                    "grace_cpu" => c.grace_cpu = f as i32,
+                    "spacing" if f > 0.0 => c.spacing = f,
+                    "cpu" => c.cpu = f != 0.0,
+                    "debug" => c.debug = f != 0.0,
+                    "test" => c.test = f != 0.0,
+                    "aspect" if f > 0.0 => c.aspect = f,
+                    "counter" => c.counter = f != 0.0,
+                    "counter_x" => c.counter_x = f,
+                    "counter_y" => c.counter_y = f,
+                    "counter_size" if f > 0.0 => c.counter_size = f,
+                    "counter_sound" => c.counter_sound = f != 0.0,
+                    "counter_test" => c.counter_test = f != 0.0,
+                    "counter_duree" => c.counter_duree = (f as i32).max(20),
+                    "break_hits" => c.break_hits = f.max(0.0) as u32,
+                    "danger_hits" => c.danger_hits = f.max(0.0) as u32,
+                    "danger_spike" => c.danger_spike = f != 0.0,
+                    "parry_quake" => c.parry_quake = f != 0.0,
+                    "cutin_hits" => c.cutin_hits = f.max(0.0) as u32,
+                    "contre" => c.contre = f != 0.0,
+                    "contre_zoom" => c.contre_zoom = f != 0.0,
+                    "parry_paralysie" => c.parry_paralysie = (f as i32).max(0),
+                    "parry_paralysie_degats" => c.parry_paralysie_degats = f.max(0.0),
+                    "parry_crumple" => c.parry_crumple = f != 0.0,
+                    "parry_danger" => c.parry_danger = f != 0.0,
+                    "parry_renvoi" => c.parry_renvoi = f != 0.0,
+                    "parry_focus" => c.parry_focus = f != 0.0,
+                    "focus_size" if f > 0.0 => c.focus_size = f,
+                    "focus_y" => c.focus_y = f,
+                    "focus_duree" => c.focus_duree = (f as i32).max(10),
+                    "focus_zoom" => c.focus_zoom = f.max(0.0),
+                    "focus_gel" => c.focus_gel = (f as i32).max(0),
+                    "focus_sombre" => c.focus_sombre = f.clamp(0.0, 1.0),
+                    "focus_traits" => c.focus_traits = f != 0.0,
+                    "parry_zoom" => c.parry_zoom = f.max(0.0),
+                    "parry_zoom_duree" => c.parry_zoom_duree = (f as i32).max(1),
+                    "danger_size" if f > 0.0 => c.danger_size = f,
+                    "danger_y" => c.danger_y = f,
+                    "stun_hits" | "advantage_hits" => c.stun_hits = f.max(0.0) as u32,
+                    "adv_size" if f > 0.0 => c.adv_size = f,
+                    "adv_dy" => c.adv_dy = f,
+                    "adv_duree" => c.adv_duree = (f as i32).max(0),
+                    "effets" => c.effets = f != 0.0,
+                    "vie" => c.vie = f != 0.0,
+                    "vie_y" => c.vie_y = f,
+                    "vie_w" if f > 0.0 => c.vie_w = f,
+                    "vie_h" if f > 0.0 => c.vie_h = f,
+                    "vie_x1" => c.vie_x1 = f,
+                    "vie_x2" => c.vie_x2 = f,
+                    "vie_bord" => c.vie_bord = f.max(0.0),
+                    "vie_retard" => c.vie_retard = (f as i32).max(0),
+                    _ => {}
+                }
+            }
+        }
+        Err(_) => {
+            let _ = std::fs::create_dir_all(DIR);
+            let _ = std::fs::write(CFG_PATH, CFG_TEXT);
+        }
+    }
+    if !c.effets {
+        c.parry_quake = false;
+        c.danger_spike = false;
+        c.danger_hits = 0;
+        DANGER_LIST.clear();
+        ADV_LIST.clear();
+        c.stun_hits = 0;
+        c.cutin_hits = 0;
+        c.contre_zoom = false;
+        c.parry_zoom = 0.0;
+    }
+    CFG = c;
+    log(&format!("config : enabled={} x={} y={} size={} side={} z={} quad={} min_hits={} cpu={} test={} aspect={} persos={:?}",
+        c.enabled, c.x, c.y, c.size, c.side, c.z, c.quad, c.min_hits, c.cpu, c.test, c.aspect, ONLY));
+}
+
+// ------------------------------------------------------------------ journal (log.txt)
+
+const LOG_PATH: &str = "sd:/ultimate/combo_hud/log.txt";
+static mut LOG_LINES: u32 = 0;
+static mut LOG_STARTED: bool = false;
+
+unsafe fn log(msg: &str) {
+    if !CFG.debug || LOG_LINES >= 600 {
+        return;
+    }
+    use std::io::Write;
+    let _ = std::fs::create_dir_all(DIR);
+    let f = if LOG_STARTED {
+        std::fs::OpenOptions::new().append(true).create(true).open(LOG_PATH)
+    } else {
+        LOG_STARTED = true;
+        std::fs::File::create(LOG_PATH)
+    };
+    if let Ok(mut f) = f {
+        let _ = writeln!(f, "{}", msg);
+    }
+    LOG_LINES += 1;
+}
+
+static mut SPAWN_LOGS: u32 = 0;
+static mut SPAWN_SEEN: Vec<(String, u32)> = Vec::new();
+
+static mut SEEN: [bool; 8] = [false; 8];
+static mut TEST_A: Combo = INIT;
+static mut TEST_T: u32 = 0;
+
+/// Noms internes des persos (ceux du fichier combo_fx.toml de M&L Combo FX)
+fn kind_name(kind: i32) -> &'static str {
+    const N: &[(&str, i32)] = &[
+        ("mario", 0x0), ("donkey", 0x1), ("link", 0x2), ("samus", 0x3), ("samusd", 0x4), ("yoshi", 0x5), ("kirby", 0x6), ("fox", 0x7),
+        ("pikachu", 0x8), ("luigi", 0x9), ("ness", 0xa), ("captain", 0xb), ("purin", 0xc), ("peach", 0xd), ("daisy", 0xe), ("koopa", 0xf),
+        ("ice_climber", 0x10), ("sheik", 0x11), ("zelda", 0x12), ("mariod", 0x13), ("pichu", 0x14), ("falco", 0x15), ("marth", 0x16), ("lucina", 0x17),
+        ("younglink", 0x18), ("ganon", 0x19), ("mewtwo", 0x1a), ("roy", 0x1b), ("chrom", 0x1c), ("gamewatch", 0x1d), ("metaknight", 0x1e), ("pit", 0x1f),
+        ("pitb", 0x20), ("szerosuit", 0x21), ("wario", 0x22), ("snake", 0x23), ("ike", 0x24), ("pzenigame", 0x25), ("pfushigisou", 0x26), ("plizardon", 0x27),
+        ("diddy", 0x28), ("lucas", 0x29), ("sonic", 0x2a), ("dedede", 0x2b), ("pikmin", 0x2c), ("lucario", 0x2d), ("robot", 0x2e), ("toonlink", 0x2f),
+        ("wolf", 0x30), ("murabito", 0x31), ("rockman", 0x32), ("wiifit", 0x33), ("rosetta", 0x34), ("littlemac", 0x35), ("gekkouga", 0x36), ("miifighter", 0x37),
+        ("miiswordsman", 0x38), ("miigunner", 0x39), ("palutena", 0x3a), ("pacman", 0x3b), ("reflet", 0x3c), ("shulk", 0x3d), ("koopajr", 0x3e), ("duckhunt", 0x3f),
+        ("ryu", 0x40), ("ken", 0x41), ("cloud", 0x42), ("kamui", 0x43), ("bayonetta", 0x44), ("inkling", 0x45), ("ridley", 0x46), ("simon", 0x47),
+        ("richter", 0x48), ("krool", 0x49), ("shizue", 0x4a), ("gaogaen", 0x4b), ("packun", 0x51), ("jack", 0x52), ("brave", 0x53), ("buddy", 0x54),
+        ("dolly", 0x55), ("master", 0x56), ("tantan", 0x57), ("pickel", 0x58), ("edge", 0x59), ("eflame", 0x5a), ("elight", 0x5b), ("demon", 0x5c),
+        ("trail", 0x5d),
+    ];
+    N.iter().find(|(_, k)| *k == kind).map(|(n, _)| *n).unwrap_or("")
+}
+
+unsafe fn allowed(boma: *mut BattleObjectModuleAccessor) -> bool {
+    if !CFG.enabled {
+        return false;
+    }
+    if !ONLY.is_empty() {
+        let n = kind_name(utility::get_kind(&mut *boma));
+        if !ONLY.iter().any(|o| o == n) {
+            return false;
+        }
+    }
+    true
+}
+
+// ------------------------------------------------------------------ état (un par joueur)
+
+const NONE: u32 = 0;
+const FADE: i32 = 12;
+const POP: i32 = 6;
+
+#[derive(Clone, Copy)]
+struct Combo {
+    hits: u32,
+    active: bool,
+    linger: i32,
+    pop: i32,
+    since: i32,
+    free: i32,
+    snd: bool,
+    danger: bool,
+    quake_t: i32,
+    cutin: bool,
+    tick: u32,
+    last_hit_tick: u32,
+    digits: [(i32, u32); 3],
+    hit: u32,
+    combo: u32,
+}
+const INIT: Combo = Combo { hits: 0, active: false, linger: 0, pop: 0, since: 0, free: 0, snd: false, danger: false, quake_t: -1, cutin: false, tick: 0, last_hit_tick: u32::MAX, digits: [(-1, NONE); 3], hit: NONE, combo: NONE };
+static mut ST: [Combo; 8] = [INIT; 8];
+
+unsafe fn entry(boma: *mut BattleObjectModuleAccessor) -> usize {
+    WorkModule::get_int(boma, *FIGHTER_INSTANCE_WORK_ID_INT_ENTRY_ID).clamp(0, 7) as usize
+}
+
+unsafe fn add_hit(owner: *mut BattleObjectModuleAccessor) {
+    let s = &mut ST[entry(owner)];
+    if s.last_hit_tick == s.tick {
+        return; // plusieurs hitbox du même coup sur la même image : un seul coup
+    }
+    s.last_hit_tick = s.tick;
+    if !s.active {
+        s.hits = 0;
+    }
+    s.hits = (s.hits + 1).min(999);
+    if BREAK_LIST.contains(&s.hits) {
+        s.snd = true;
+    }
+    if ADV_LIST.contains(&s.hits) {
+        SFX[entry(owner)].start = true;
+    }
+    if CFG.cutin_hits > 0 && s.hits == CFG.cutin_hits {
+        s.cutin = true;
+    }
+    if DANGER_LIST.contains(&s.hits) {
+        s.danger = true;
+        s.quake_t = 0;
+        DFX[entry(owner)].start = true;
+    }
+    s.active = true;
+    s.linger = 0;
+    s.pop = POP;
+    s.since = 0;
+    s.free = 0;
+}
+
+// ------------------------------------------------------------------ détection des coups (crochet)
+
+static mut COLLISION_HIT_OFFSET: usize = 0x67a7b0;
+
+#[skyline::hook(offset = COLLISION_HIT_OFFSET)]
+unsafe fn notify_log_event_collision_hit(fighter_manager: u64, attacker_id: u32, defender_id: u32, damage: f32, attack_kind: i32, meteor: bool) -> u64 {
+    let ret = original!()(fighter_manager, attacker_id, defender_id, damage, attack_kind, meteor);
+    if !sv_battle_object::is_active(attacker_id) || !sv_battle_object::is_active(defender_id) {
+        return ret;
+    }
+    let attacker = sv_battle_object::module_accessor(attacker_id);
+    let defender = sv_battle_object::module_accessor(defender_id);
+    if attacker.is_null() || defender.is_null() {
+        return ret;
+    }
+    let acat = utility::get_category(&mut *attacker);
+    let dcat = utility::get_category(&mut *defender);
+    if dcat != *BATTLE_OBJECT_CATEGORY_FIGHTER {
+        return ret;
+    }
+    let owner = if acat == *BATTLE_OBJECT_CATEGORY_FIGHTER {
+        attacker
+    } else if acat == *BATTLE_OBJECT_CATEGORY_WEAPON {
+        let oid = WorkModule::get_int(attacker, *WEAPON_INSTANCE_WORK_ID_INT_LINK_OWNER) as u32;
+        if !sv_battle_object::is_active(oid) {
+            return ret;
+        }
+        sv_battle_object::module_accessor(oid)
+    } else {
+        return ret;
+    };
+    if owner.is_null() || utility::get_category(&mut *owner) != *BATTLE_OBJECT_CATEGORY_FIGHTER || owner == defender {
+        return ret;
+    }
+    if damage <= 0.0 {
+        return ret;
+    }
+    credit(owner, defender, damage);
+    // le coup d'un contre touche → zoom de coup critique (demandé pour la prochaine image du perso)
+    let oe = entry(owner);
+    if CFG.contre && CFG.contre_zoom && !CRIT_DONE[oe] && in_contre(owner) {
+        CRIT_DONE[oe] = true;
+        CRIT_REQ[oe] = defender_id;
+    }
+    ret
+}
+
+/// dernier attaquant de chaque joueur (pour savoir qui a fait le spike)
+static mut LAST_ATTACKER: [i32; 8] = [-1; 8];
+static mut METEOR_PREV: [bool; 8] = [false; 8];
+static mut LAST_VICTIM: [i32; 8] = [-1; 8];
+
+/// crédite un coup au propriétaire (le défenseur perd son propre combo)
+unsafe fn credit(owner: *mut BattleObjectModuleAccessor, defender: *mut BattleObjectModuleAccessor, damage: f32) {
+    LAST_ATTACKER[entry(defender)] = entry(owner) as i32;
+    LAST_VICTIM[entry(owner)] = entry(defender) as i32;
+    let d = &mut ST[entry(defender)];
+    if d.active {
+        d.active = false;
+        d.linger = CFG.linger + FADE;
+    }
+    add_hit(owner);
+    let s = &ST[entry(owner)];
+    log(&format!("coup : attaquant joueur {} ({}) -> joueur {} , dégâts {:.1}, combo = {}",
+        entry(owner) + 1, kind_name(utility::get_kind(&mut *owner)), entry(defender) + 1, damage, s.hits));
+}
+
+/// propriétaire « combattant » d'un objet (projectile → son tireur)
+unsafe fn fighter_owner(o: *mut BattleObjectModuleAccessor) -> *mut BattleObjectModuleAccessor {
+    if o.is_null() {
+        return core::ptr::null_mut();
+    }
+    let cat = utility::get_category(&mut *o);
+    if cat == *BATTLE_OBJECT_CATEGORY_FIGHTER {
+        return o;
+    }
+    if cat == *BATTLE_OBJECT_CATEGORY_WEAPON {
+        let oid = WorkModule::get_int(o, *WEAPON_INSTANCE_WORK_ID_INT_LINK_OWNER) as u32;
+        if sv_battle_object::is_active(oid) {
+            let w = sv_battle_object::module_accessor(oid);
+            if !w.is_null() && utility::get_category(&mut *w) == *BATTLE_OBJECT_CATEGORY_FIGHTER {
+                return w;
+            }
+        }
+    }
+    core::ptr::null_mut()
+}
+
+/// coups « absolus » : projections (chopes) et nombreux coups de Final Smash
+unsafe fn credit_absolute(attacker: *mut BattleObjectModuleAccessor, target_id: u32) {
+    if !sv_battle_object::is_active(target_id) {
+        return;
+    }
+    let defender = sv_battle_object::module_accessor(target_id);
+    if defender.is_null() || utility::get_category(&mut *defender) != *BATTLE_OBJECT_CATEGORY_FIGHTER {
+        return;
+    }
+    let owner = fighter_owner(attacker);
+    if owner.is_null() || owner == defender {
+        return;
+    }
+    credit(owner, defender, -1.0);
+}
+
+/// Renvoi des projectiles au parry : quand le jeu met le bouclier en « bouclier parfait »,
+/// on le remplace par le « bouclier parfait réflecteur » du jeu (compétence d'esprit « Renvoi au bouclier parfait »).
+#[skyline::hook(replace = ShieldModule::set_shield_type)]
+unsafe fn set_shield_type_hook(boma: *mut BattleObjectModuleAccessor, ty: ShieldType, a3: i32, a4: i32) {
+    if CFG.parry_renvoi && !boma.is_null() && utility::get_category(&mut *boma) == *BATTLE_OBJECT_CATEGORY_FIGHTER {
+        if ty.0 == *SHIELD_TYPE_JUST_SHIELD {
+            original!()(boma, ShieldType(*SHIELD_TYPE_JUST_SHIELD_REFLECTOR), a3, a4);
+            ReflectorModule::set_status(boma, 0, ShieldStatus(*SHIELD_STATUS_NORMAL), *FIGHTER_REFLECTOR_GROUP_JUST_SHIELD);
+            return;
+        }
+        ReflectorModule::set_status(boma, 0, ShieldStatus(*SHIELD_STATUS_NONE), *FIGHTER_REFLECTOR_GROUP_JUST_SHIELD);
+    }
+    original!()(boma, ty, a3, a4);
+}
+
+#[skyline::hook(replace = AttackModule::hit_absolute)]
+unsafe fn hit_absolute_hook(boma: *mut BattleObjectModuleAccessor, id: i32, target: u32, pos: *const Vector3f, a5: i32, a6: i32) -> u64 {
+    let ret = original!()(boma, id, target, pos, a5, a6);
+    credit_absolute(boma, target);
+    ret
+}
+
+#[skyline::hook(replace = AttackModule::hit_absolute_joint)]
+unsafe fn hit_absolute_joint_hook(boma: *mut BattleObjectModuleAccessor, id: i32, target: u32, joint: Hash40, a5: i32, a6: i32) -> u64 {
+    let ret = original!()(boma, id, target, joint, a5, a6);
+    credit_absolute(boma, target);
+    ret
+}
+
+fn find_subsequence(haystack: &[u8], needle: &[u8]) -> Option<usize> {
+    haystack.windows(needle.len()).position(|w| w == needle)
+}
+
+/// Début de la fonction « coup qui touche » (pour la retrouver même si l'adresse change)
+static COLLISION_HIT_CODE: &[u8] = &[
+    0xff, 0x03, 0x03, 0xd1, 0xe8, 0x2b, 0x00, 0xfd, 0xfc, 0x6f, 0x06, 0xa9, 0xfa, 0x67, 0x07, 0xa9,
+    0xf8, 0x5f, 0x08, 0xa9, 0xf6, 0x57, 0x09, 0xa9, 0xf4, 0x4f, 0x0a, 0xa9, 0xfd, 0x7b, 0x0b, 0xa9,
+    0xfd, 0xc3, 0x02, 0x91, 0xfb, 0x03, 0x00, 0xaa,
+];
+
+// ------------------------------------------------------------------ combo en cours ?
+
+unsafe fn opponent_stunned(me: usize) -> bool {
+    let stun = [
+        *FIGHTER_STATUS_KIND_DAMAGE, *FIGHTER_STATUS_KIND_DAMAGE_AIR, *FIGHTER_STATUS_KIND_DAMAGE_FALL, *FIGHTER_STATUS_KIND_DAMAGE_FLY,
+        *FIGHTER_STATUS_KIND_DAMAGE_FLY_ROLL, *FIGHTER_STATUS_KIND_DAMAGE_FLY_METEOR,
+        *FIGHTER_STATUS_KIND_DAMAGE_FLY_REFLECT_LR, *FIGHTER_STATUS_KIND_DAMAGE_FLY_REFLECT_U, *FIGHTER_STATUS_KIND_DAMAGE_FLY_REFLECT_D,
+        *FIGHTER_STATUS_KIND_DAMAGE_SLEEP, *FIGHTER_STATUS_KIND_DAMAGE_SLEEP_START, *FIGHTER_STATUS_KIND_DAMAGE_SLEEP_FALL,
+        *FIGHTER_STATUS_KIND_DAMAGE_SONG, *FIGHTER_STATUS_KIND_DAMAGE_SONG_START, *FIGHTER_STATUS_KIND_DAMAGE_SONG_FALL,
+        // saisies (chopes) et projections
+        *FIGHTER_STATUS_KIND_CAPTURE_PULLED, *FIGHTER_STATUS_KIND_CAPTURE_WAIT, *FIGHTER_STATUS_KIND_CAPTURE_DAMAGE,
+        *FIGHTER_STATUS_KIND_CAPTURE_CUT, *FIGHTER_STATUS_KIND_CAPTURE_JUMP, *FIGHTER_STATUS_KIND_THROWN,
+        *FIGHTER_STATUS_KIND_CAPTURE_PULLED_YOSHI, *FIGHTER_STATUS_KIND_CAPTURE_WAIT_YOSHI, *FIGHTER_STATUS_KIND_CAPTURE_DAMAGE_YOSHI, *FIGHTER_STATUS_KIND_CAPTURE_YOSHI,
+        *FIGHTER_STATUS_KIND_CAPTURE_PULLED_FISHINGROD, *FIGHTER_STATUS_KIND_CAPTURE_PULLED_PICKEL, *FIGHTER_STATUS_KIND_CAPTURE_JACK_WIRE,
+        *FIGHTER_STATUS_KIND_CATCHED_GANON, *FIGHTER_STATUS_KIND_CATCHED_AIR_GANON, *FIGHTER_STATUS_KIND_CATCHED_AIR_FALL_GANON, *FIGHTER_STATUS_KIND_CATCHED_AIR_END_GANON, *FIGHTER_STATUS_KIND_CATCHED_CUT_GANON,
+        *FIGHTER_STATUS_KIND_CATCHED_REFLET, *FIGHTER_STATUS_KIND_CATCHED_RIDLEY, *FIGHTER_STATUS_KIND_CATCHED_PICKEL_TROLLEY,
+        *FIGHTER_STATUS_KIND_CLUNG_CAPTAIN, *FIGHTER_STATUS_KIND_CLUNG_GANON, *FIGHTER_STATUS_KIND_CLUNG_DIDDY, *FIGHTER_STATUS_KIND_CLUNG_DAMAGE_DIDDY, *FIGHTER_STATUS_KIND_CLUNG_THROWN_DIDDY,
+        *FIGHTER_STATUS_KIND_SHOULDERED_DONKEY, *FIGHTER_STATUS_KIND_SHOULDERED_DONKEY_START, *FIGHTER_STATUS_KIND_SHOULDERED_DONKEY_THROWN,
+        *FIGHTER_STATUS_KIND_SWALLOWED, *FIGHTER_STATUS_KIND_SWALLOWED_CAPTURE, *FIGHTER_STATUS_KIND_SWALLOWED_DRINK, *FIGHTER_STATUS_KIND_SWALLOWED_THROWN, *FIGHTER_STATUS_KIND_SWALLOWED_THROWN_STAR,
+        *FIGHTER_STATUS_KIND_BITTEN_WARIO_START, *FIGHTER_STATUS_KIND_BITTEN_WARIO, *FIGHTER_STATUS_KIND_BITTEN_WARIO_END,
+        *FIGHTER_STATUS_KIND_SWING_GAOGAEN_CATCHED, *FIGHTER_STATUS_KIND_SWING_GAOGAEN_SHOULDER, *FIGHTER_STATUS_KIND_SWING_GAOGAEN_LARIAT, *FIGHTER_STATUS_KIND_SWING_GAOGAEN_THROWN,
+        *FIGHTER_STATUS_KIND_MIIFIGHTER_SUPLEX_CATCHED, *FIGHTER_STATUS_KIND_MIIFIGHTER_SUPLEX_THROWN, *FIGHTER_STATUS_KIND_MIIFIGHTER_SUPLEX_AIR_CAPTURED,
+        *FIGHTER_STATUS_KIND_MEWTWO_THROWN, *FIGHTER_STATUS_KIND_THROW_KIRBY, *FIGHTER_STATUS_KIND_DOLLY_SUPER_SPECIAL2_CAPTURE,
+        *FIGHTER_STATUS_KIND_YOSHI_EGG, *FIGHTER_STATUS_KIND_KOOPA_DIVED, *FIGHTER_STATUS_KIND_BIND, *FIGHTER_STATUS_KIND_STABBED_DAMAGE,
+        // au sol, trébuche, enterré, étourdi, gelé, endormi
+        *FIGHTER_STATUS_KIND_DOWN, *FIGHTER_STATUS_KIND_DOWN_DAMAGE, *FIGHTER_STATUS_KIND_DOWN_REFLECT_LR, *FIGHTER_STATUS_KIND_DOWN_WAIT, *FIGHTER_STATUS_KIND_DOWN_CONTINUE, *FIGHTER_STATUS_KIND_DOWN_WAIT_CONTINUE,
+        *FIGHTER_STATUS_KIND_LAY_DOWN, *FIGHTER_STATUS_KIND_SLIP, *FIGHTER_STATUS_KIND_SLIP_DAMAGE,
+        *FIGHTER_STATUS_KIND_BURY, *FIGHTER_STATUS_KIND_BURY_WAIT, *FIGHTER_STATUS_KIND_FURAFURA, *FIGHTER_STATUS_KIND_FURAFURA_STAND, *FIGHTER_STATUS_KIND_ICE,
+        *FIGHTER_STATUS_KIND_SLEEP, *FIGHTER_STATUS_KIND_SLEEP_START, *FIGHTER_STATUS_KIND_SLEEP_FALL,
+        *FIGHTER_STATUS_KIND_TREAD_DAMAGE, *FIGHTER_STATUS_KIND_TREAD_DAMAGE_AIR, *FIGHTER_STATUS_KIND_TREAD_DAMAGE_RV,
+        *FIGHTER_STATUS_KIND_SHIELD_BREAK_FLY, *FIGHTER_STATUS_KIND_SHIELD_BREAK_FALL, *FIGHTER_STATUS_KIND_SHIELD_BREAK_DOWN,
+        *FIGHTER_STATUS_KIND_SAVING_DAMAGE, *FIGHTER_STATUS_KIND_SAVING_DAMAGE_AIR, *FIGHTER_STATUS_KIND_SAVING_DAMAGE_FLY,
+        // pris dans un Final Smash
+        *FIGHTER_STATUS_KIND_KIRBY_FINAL_CAPTURE, *FIGHTER_STATUS_KIND_MURABITO_FINAL_CAPTURE, *FIGHTER_STATUS_KIND_PACKUN_FINAL_CAPTURE, *FIGHTER_STATUS_KIND_SHEIK_FINAL_CAPTURE,
+        *FIGHTER_STATUS_KIND_LITTLEMAC_KO_CAPTURE, *FIGHTER_STATUS_KIND_CAPTAIN_FINAL_FURAFURA, *FIGHTER_STATUS_KIND_DUCKHUNT_FINAL_FURAFURA, *FIGHTER_STATUS_KIND_SHULK_FINAL_FURAFURA,
+    ];
+    for i in 0..8 {
+        if i == me as i32 {
+            continue;
+        }
+        let id = Fighter::get_id_from_entry_id(i);
+        if id == 0 || id == 0x50000000 || !sv_battle_object::is_active(id) {
+            continue;
+        }
+        let o = sv_battle_object::module_accessor(id);
+        if o.is_null() {
+            continue;
+        }
+        let st = StatusModule::status_kind(o);
+        if StopModule::is_stop(o)
+            || stun.contains(&st)
+            || WorkModule::get_float(o, *FIGHTER_INSTANCE_WORK_ID_FLOAT_DAMAGE_REACTION_FRAME) > 0.0
+        {
+            return true;
+        }
+    }
+    false
+}
+
+// ------------------------------------------------------------------ affichage
+
+unsafe fn spawn(boma: *mut BattleObjectModuleAccessor, name: &str) -> u32 {
+    let zero = Vector3f { x: 0.0, y: 0.0, z: 0.0 };
+    let h = EffectModule::req(boma, Hash40::new(name), &zero, &zero, 1.0, 0, -1, false, 0) as u32;
+    if h != 0 && EffectModule::is_exist_effect(boma, h) {
+        EffectModule::set_disable_render_offset_last(boma);
+        EffectModule::enable_sync_init_pos_last(boma);
+        EffectModule::set_billboard(boma, h, true);
+    }
+    let seen = SPAWN_SEEN.iter_mut().find(|(n, _)| n == name);
+    let cnt = match seen {
+        Some(e) => { e.1 += 1; e.1 }
+        None => { SPAWN_SEEN.push((name.to_string(), 1)); 1 }
+    };
+    if cnt <= 3 {
+        log(&format!("effet {} -> handle {} existe={}", name, h, h != 0 && EffectModule::is_exist_effect(boma, h)));
+    }
+    h
+}
+
+unsafe fn kill(boma: *mut BattleObjectModuleAccessor, h: &mut u32) {
+    if *h != NONE {
+        if EffectModule::is_exist_effect(boma, *h) {
+            // cacher puis tuer immédiatement (comme Bayonetta Combo Points), sinon l'ancien chiffre reste dans le décor
+            EffectModule::set_visible(boma, *h, false);
+            EffectModule::kill(boma, *h, true, true);
+        }
+        *h = NONE;
+    }
+}
+
+unsafe fn place(boma: *mut BattleObjectModuleAccessor, h: &mut u32, name: &str, cam: [f32; 4], c: &Cfg, cx: f32, cy: f32, w: f32, hgt: f32, alpha: f32) {
+    if *h == NONE || !EffectModule::is_exist_effect(boma, *h) {
+        *h = spawn(boma, name);
+        if *h == NONE {
+            return;
+        }
+    }
+    let [l, r, t, b] = cam;
+    let pos = Vector3f { x: l + cx * (r - l), y: t - cy * (t - b), z: c.z };
+    let sc = Vector3f { x: w / (c.quad * c.aspect), y: hgt / c.quad, z: 1.0 };
+    EffectModule::set_pos(boma, *h, &pos);
+    EffectModule::set_scale(boma, *h, &sc);
+    EffectModule::set_alpha(boma, *h, alpha);
+    EffectModule::set_visible(boma, *h, true);
+}
+
+unsafe fn hide_all(boma: *mut BattleObjectModuleAccessor, s: &mut Combo) {
+    for d in s.digits.iter_mut() {
+        kill(boma, &mut d.1);
+        d.0 = -1;
+    }
+    kill(boma, &mut s.hit);
+    kill(boma, &mut s.combo);
+}
+
+const DIGIT_NAMES: [&str; 10] = [
+    "sys_combohud_d0", "sys_combohud_d1", "sys_combohud_d2", "sys_combohud_d3", "sys_combohud_d4",
+    "sys_combohud_d5", "sys_combohud_d6", "sys_combohud_d7", "sys_combohud_d8", "sys_combohud_d9",
+];
+
+unsafe fn draw(boma: *mut BattleObjectModuleAccessor, me: usize, s: &mut Combo, c: &Cfg, alpha: f32) {
+    let left = match c.side {
+        1 => true,
+        2 => false,
+        _ => me % 2 == 0,
+    };
+    let prefix = "sys_combohud_";
+    draw_at(boma, s, c, alpha, prefix, left);
+}
+
+unsafe fn draw_at(boma: *mut BattleObjectModuleAccessor, s: &mut Combo, c: &Cfg, alpha: f32, prefix: &str, left: bool) {
+    let v: float32x4_t = get_camera_range();
+    let cam: [f32; 4] = core::mem::transmute(v);
+    let (cam_w, cam_h) = (cam[1] - cam[0], cam[2] - cam[3]);
+    TEST_T = TEST_T.wrapping_add(1);
+    if TEST_T % 240 == 1 {
+        log(&format!("caméra : gauche {:.1} droite {:.1} haut {:.1} bas {:.1}", cam[0], cam[1], cam[2], cam[3]));
+    }
+    if !(cam_w > 1.0 && cam_h > 1.0) {
+        return;
+    }
+    let aspect = cam_w / cam_h;
+    let dh = c.size;
+    let pop = 1.0 + 0.3 * (s.pop as f32 / POP as f32);
+    let text = format!("{}", s.hits);
+    let n = text.len().min(3);
+    let adv = 0.62 * c.spacing * dh / aspect;
+    let hit_w = 0.8 * dh / aspect;
+    let width = n as f32 * adv + 0.05 * dh / aspect + hit_w;
+    let x0 = if left { c.x } else { 1.0 - c.x - width };
+    let y0 = c.y;
+    for (k, ch) in text.bytes().take(3).enumerate() {
+        let val = (ch - b'0') as i32;
+        let d = &mut s.digits[k];
+        if d.0 != val {
+            kill(boma, &mut d.1);
+            d.0 = val;
+        }
+        let cx = x0 + (k as f32 + 0.5) * adv + 0.19 * dh / aspect;
+        let size = dh * cam_h * pop;
+        place(boma, &mut d.1, &format!("{}d{}", prefix, val), cam, c, cx, y0 + 0.5 * dh, size, size, alpha);
+    }
+    for d in s.digits.iter_mut().skip(n) {
+        kill(boma, &mut d.1);
+        d.0 = -1;
+    }
+    let hx = x0 + n as f32 * adv + 0.05 * dh / aspect + hit_w * 0.5;
+    let hs = 0.8 * dh * cam_h;
+    place(boma, &mut s.hit, &format!("{}hit", prefix), cam, c, hx, y0 + 0.65 * dh, hs, hs, alpha);
+    let bw = 1.9 * dh;
+    let bh = 0.48 * dh;
+    let bx = if left { x0 - 0.05 * dh / aspect + 0.5 * bw / aspect } else { x0 + width + 0.05 * dh / aspect - 0.5 * bw / aspect };
+    place(boma, &mut s.combo, &format!("{}combo", prefix), cam, c, bx, y0 + 0.88 * dh + 0.5 * bh, bw * cam_h, bh * cam_h, alpha);
+}
+
+
+// ------------------------------------------------------------------ jauge de vie (mode Endurance)
+
+/// effet « rectangle blanc » (l'ancien SYS_COMBO_SSBM_OK de M&L Combo FX, que le plugin M&L n'utilise pas),
+/// teinté avec set_rgb : contour, fond, partie blanche (dégâts récents) et vie restante
+const VIE_FX: &str = "sys_combo_ssbm_ok";
+static mut VIE_H: [[u32; 4]; 8] = [[NONE; 4]; 8];
+static mut VIE_TRAIL: [f32; 8] = [1.0; 8];
+static mut VIE_WAIT: [i32; 8] = [0; 8];
+static mut VIE_LOG: [bool; 8] = [false; 8];
+
+unsafe fn vie_kill(boma: *mut BattleObjectModuleAccessor, me: usize) {
+    for h in VIE_H[me].iter_mut() {
+        kill(boma, h);
+    }
+}
+
+/// rectangle : coin gauche (x0), centre vertical (cy), largeur w et hauteur hh en part de l'écran
+unsafe fn vie_rect(boma: *mut BattleObjectModuleAccessor, h: &mut u32, cam: [f32; 4], c: &Cfg, x0: f32, cy: f32, w: f32, hh: f32, dz: f32, rgb: (f32, f32, f32), alpha: f32) {
+    if w <= 0.0005 {
+        kill(boma, h);
+        return;
+    }
+    let (cam_w, cam_h) = (cam[1] - cam[0], cam[2] - cam[3]);
+    let mut cz = *c;
+    cz.z = c.z + dz;
+    place(boma, h, VIE_FX, cam, &cz, x0 + 0.5 * w, cy, w * cam_w, hh * cam_h, alpha);
+    if *h != NONE {
+        EffectModule::set_rgb(boma, *h, rgb.0, rgb.1, rgb.2);
+    }
+}
+
+unsafe fn vie_frame(boma: *mut BattleObjectModuleAccessor, me: usize) {
+    let c = CFG;
+    let mgr = FIGHTER_MANAGER;
+    if !c.vie || mgr.is_null() || !FighterUtil::is_hp_mode(boma) {
+        vie_kill(boma, me);
+        VIE_TRAIL[me] = 1.0;
+        return;
+    }
+    let info = FighterManager::get_fighter_information(mgr, FighterEntryID(me as i32));
+    if info.is_null() {
+        vie_kill(boma, me);
+        return;
+    }
+    let max = FighterInformation::hit_point_max(info, false);
+    let hp = FighterInformation::hit_point(info);
+    let ratio = if max > 0.0 { (hp / max).clamp(0.0, 1.0) } else { 0.0 };
+    if !VIE_LOG[me] {
+        VIE_LOG[me] = true;
+        log(&format!("jauge de vie : joueur {} PV {:.1}/{:.1}", me + 1, hp, max));
+    }
+    // partie blanche : reste un moment puis rattrape la vie restante
+    let t = &mut VIE_TRAIL[me];
+    if ratio >= *t {
+        *t = ratio;
+        VIE_WAIT[me] = 0;
+    } else {
+        VIE_WAIT[me] += 1;
+        if VIE_WAIT[me] > c.vie_retard {
+            *t = (*t - 0.012).max(ratio);
+        }
+    }
+    let trail = *t;
+    let v: float32x4_t = get_camera_range();
+    let cam: [f32; 4] = core::mem::transmute(v);
+    if !(cam[1] - cam[0] > 1.0 && cam[2] - cam[3] > 1.0) {
+        return;
+    }
+    // place : 2 joueurs = positions réglées (gauche / droite) ; sinon réparties sur la largeur
+    let n = FighterManager::entry_count(mgr).max(1) as usize;
+    let slot = me.min(n - 1);
+    let cx = if n <= 2 { if slot == 0 { c.vie_x1 } else { c.vie_x2 } } else { (slot as f32 + 0.5) / n as f32 };
+    let right = if n <= 2 { slot == 1 } else { cx > 0.5 };
+    let (w, hh, cy) = (c.vie_w, c.vie_h, c.vie_y);
+    let x0 = cx - 0.5 * w;
+    // contour noir
+    let aspect = (cam[1] - cam[0]) / (cam[2] - cam[3]);
+    let bx = c.vie_bord / aspect;
+    let [ref mut h0, ref mut h1, ref mut h2, ref mut h3] = VIE_H[me];
+    vie_rect(boma, h0, cam, &c, x0 - bx, cy, w + 2.0 * bx, hh + 2.0 * c.vie_bord, 0.00, (0.0, 0.0, 0.0), 1.0);
+    // fond sombre
+    vie_rect(boma, h1, cam, &c, x0, cy, w, hh, 0.02, (0.10, 0.06, 0.08), 1.0);
+    // façon Dragon Ball FighterZ : vie jaune, dégâts récents en rouge ; la jauge se vide du côté du portrait (bord extérieur)
+    let mut col = (1.00, 0.82, 0.08);
+    if ratio <= 0.2 && ratio > 0.0 {
+        // clignote quand il reste peu de vie
+        let k = 0.8 + 0.2 * ((ST[me].tick as f32) * 0.25).sin();
+        col = (col.0 * k, col.1 * k, col.2 * k);
+    }
+    let tw = w * trail;
+    let fw = w * ratio;
+    let (tx, fx) = if right { (x0, x0) } else { (x0 + w - tw, x0 + w - fw) };
+    vie_rect(boma, h2, cam, &c, tx, cy, tw, hh, 0.04, (0.95, 0.10, 0.08), 1.0);
+    vie_rect(boma, h3, cam, &c, fx, cy, fw, hh, 0.06, col, 1.0);
+}
+
+// ------------------------------------------------------------------ chaque image, pour chaque perso
+
+// ------------------------------------------------------------------ COUNTER (parry)
+
+#[derive(Clone, Copy)]
+struct CounterFx {
+    t: i32,
+    main: u32,
+    swoosh: u32,
+    sparks: [u32; 4],
+}
+const CINIT: CounterFx = CounterFx { t: -1, main: NONE, swoosh: NONE, sparks: [NONE; 4] };
+static mut CFX: [CounterFx; 8] = [CINIT; 8];
+static mut PARRY_PREV: [bool; 8] = [false; 8];
+static mut SE_T: [i32; 8] = [-1; 8];
+static mut CONTRE_PREV: [bool; 8] = [false; 8];
+/// paralysie demandée (images) / restante / effet électrique, par joueur
+static mut PARA_REQ: [i32; 8] = [0; 8];
+/// coup paralysant actif (images restantes avant de l'effacer)
+static mut PARA_ATK: [i32; 8] = [0; 8];
+static mut BOMA_OF: [usize; 8] = [0; 8];
+/// zoom de parry en cours (images restantes)
+static mut ZOOM_T: [i32; 8] = [0; 8];
+static mut PARA_T: [i32; 8] = [0; 8];
+static mut PARA_H: [u32; 8] = [0; 8];
+
+/// au parry : paralyse l'adversaire le plus proche (celui qui a frappé le bouclier)
+unsafe fn parry_paralyze(boma: *mut BattleObjectModuleAccessor, me: usize, frames: i32) {
+    if frames <= 0 {
+        return;
+    }
+    let p = *PostureModule::pos(boma);
+    let mut best: Option<(usize, f32)> = None;
+    for i in 0..8usize {
+        if i == me {
+            continue;
+        }
+        let id = Fighter::get_id_from_entry_id(i as i32);
+        if id == 0 || id == 0x50000000 || !sv_battle_object::is_active(id) {
+            continue;
+        }
+        let o = sv_battle_object::module_accessor(id);
+        if o.is_null() {
+            continue;
+        }
+        let q = *PostureModule::pos(o);
+        let d = ((q.x - p.x).powi(2) + (q.y - p.y).powi(2)).sqrt();
+        if d < 80.0 && best.map_or(true, |(_, bd)| d < bd) {
+            best = Some((i, d));
+        }
+    }
+    if let Some((i, _)) = best {
+        PARA_REQ[i] = frames;
+        log(&format!("paralysie : joueur {} pendant {} images", i + 1, frames));
+    }
+}
+
+/// à chaque image du perso paralysé : gel + éclairs, puis nettoyage
+unsafe fn paralysis_frame(boma: *mut BattleObjectModuleAccessor, me: usize) {
+    if PARA_REQ[me] > 0 {
+        let n = PARA_REQ[me];
+        PARA_REQ[me] = 0;
+        StopModule::set_hit_stop_frame(boma, n, false);
+        let zero = Vector3f { x: 0.0, y: 0.0, z: 0.0 };
+        if PARA_H[me] != 0 && EffectModule::is_exist_effect(boma, PARA_H[me]) {
+            EffectModule::kill(boma, PARA_H[me], true, true);
+        }
+        PARA_H[me] = EffectModule::req_follow(boma, Hash40::new("sys_damage_paralysis"), Hash40::new("hip"), &zero, &zero, 1.2, true, 0, 0, 0, 0, 0, false, false) as u32;
+        SoundModule::play_se(boma, Hash40::new("se_common_electric_hit_m"), true, false, false, false, enSEType(0));
+        PARA_T[me] = n;
+        return;
+    }
+    if PARA_T[me] > 0 {
+        PARA_T[me] -= 1;
+        if PARA_T[me] == 0 && PARA_H[me] != 0 {
+            if EffectModule::is_exist_effect(boma, PARA_H[me]) {
+                EffectModule::kill(boma, PARA_H[me], true, true);
+            }
+            PARA_H[me] = 0;
+        }
+    }
+}
+/// adversaire touché par le coup du contre (id d'objet, 0 = rien) → zoom critique à la prochaine image
+static mut CRIT_REQ: [u32; 8] = [0; 8];
+static mut CRIT_DONE: [bool; 8] = [false; 8];
+
+/// le perso est-il dans l'état « contre déclenché » ?
+unsafe fn in_contre(boma: *mut BattleObjectModuleAccessor) -> bool {
+    let kind = utility::get_kind(&mut *boma);
+    let st = StatusModule::status_kind(boma);
+    let pairs: [(i32, i32); 16] = [
+        (*FIGHTER_KIND_IKE, *FIGHTER_IKE_STATUS_KIND_SPECIAL_LW_HIT),
+        (*FIGHTER_KIND_MARTH, *FIGHTER_MARTH_STATUS_KIND_SPECIAL_LW_HIT),
+        (*FIGHTER_KIND_LUCINA, *FIGHTER_MARTH_STATUS_KIND_SPECIAL_LW_HIT),
+        (*FIGHTER_KIND_ROY, *FIGHTER_ROY_STATUS_KIND_SPECIAL_LW_HIT),
+        (*FIGHTER_KIND_CHROM, *FIGHTER_ROY_STATUS_KIND_SPECIAL_LW_HIT),
+        (*FIGHTER_KIND_LITTLEMAC, *FIGHTER_LITTLEMAC_STATUS_KIND_SPECIAL_LW_HIT),
+        (*FIGHTER_KIND_GEKKOUGA, *FIGHTER_GEKKOUGA_STATUS_KIND_SPECIAL_LW_HIT),
+        (*FIGHTER_KIND_SHULK, *FIGHTER_SHULK_STATUS_KIND_SPECIAL_LW_HIT),
+        (*FIGHTER_KIND_KAMUI, *FIGHTER_KAMUI_STATUS_KIND_SPECIAL_LW_HIT),
+        (*FIGHTER_KIND_PEACH, *FIGHTER_PEACH_STATUS_KIND_SPECIAL_N_HIT),
+        (*FIGHTER_KIND_DAISY, *FIGHTER_PEACH_STATUS_KIND_SPECIAL_N_HIT),
+        (*FIGHTER_KIND_LUCARIO, *FIGHTER_LUCARIO_STATUS_KIND_SPECIAL_LW_SPLIT),
+        (*FIGHTER_KIND_GAOGAEN, *FIGHTER_GAOGAEN_STATUS_KIND_SPECIAL_LW_HIT),
+        (*FIGHTER_KIND_EDGE, *FIGHTER_EDGE_STATUS_KIND_SPECIAL_LW_HIT),
+        (*FIGHTER_KIND_KROOL, *FIGHTER_KROOL_STATUS_KIND_SPECIAL_LW_HIT),
+        (*FIGHTER_KIND_PALUTENA, *FIGHTER_PALUTENA_STATUS_KIND_SPECIAL_LW_REFLECT),
+    ];
+    pairs.iter().any(|(k, s2)| *k == kind && *s2 == st)
+}
+
+/// portrait de Final Smash du jeu (chara_6 du perso et de son costume, skins modés compris)
+unsafe fn start_cutin(fighter: &mut L2CFighterCommon, boma: *mut BattleObjectModuleAccessor) {
+    fighter.clear_lua_stack();
+    smash::app::sv_animcmd::FT_START_CUTIN(fighter.lua_state_agent);
+    fighter.clear_lua_stack();
+    if !SE_CUTIN.is_empty() {
+        SoundModule::play_se(boma, Hash40::new(&SE_CUTIN), true, false, false, false, enSEType(0));
+    }
+}
+
+unsafe fn play_stun_se(boma: *mut BattleObjectModuleAccessor, me: usize) {
+    if SE_NAME.is_empty() {
+        return;
+    }
+    for n in SE_NAME.split(',').map(|x| x.trim()).filter(|x| !x.is_empty()) {
+        SoundModule::play_se(boma, Hash40::new(n), true, false, false, false, enSEType(0));
+    }
+    SE_T[me] = 0;
+}
+
+unsafe fn stun_se_frame(boma: *mut BattleObjectModuleAccessor, me: usize) {
+    if SE_T[me] < 0 || SE_LEN == 0 {
+        return;
+    }
+    SE_T[me] += 1;
+    if SE_T[me] >= SE_LEN {
+        for n in SE_NAME.split(',').map(|x| x.trim()).filter(|x| !x.is_empty()) {
+            SoundModule::stop_se(boma, Hash40::new(n), 0);
+        }
+        SE_T[me] = -1;
+    }
+}
+static mut CTEST_T: i32 = 0;
+const C_END: i32 = 92;
+
+unsafe fn counter_kill(boma: *mut BattleObjectModuleAccessor, f: &mut CounterFx) {
+    kill(boma, &mut f.main);
+    kill(boma, &mut f.swoosh);
+    for h in f.sparks.iter_mut() {
+        kill(boma, h);
+    }
+    f.t = -1;
+}
+
+fn lerp3(a: (f32, f32, f32), b: (f32, f32, f32), k: f32) -> (f32, f32, f32) {
+    let k = k.clamp(0.0, 1.0);
+    (a.0 + (b.0 - a.0) * k, a.1 + (b.1 - a.1) * k, a.2 + (b.2 - a.2) * k)
+}
+
+unsafe fn counter_start(boma: *mut BattleObjectModuleAccessor, me: usize, c: &Cfg) {
+    let f = &mut CFX[me];
+    counter_kill(boma, f);
+    f.t = 0;
+    // éclair blanc sur le perso
+    let p = *PostureModule::pos(boma);
+    let pos = Vector3f { x: p.x, y: p.y + 10.0, z: p.z + 2.0 };
+    let zero = Vector3f { x: 0.0, y: 0.0, z: 0.0 };
+    EffectModule::req(boma, Hash40::new("sys_smash_flash"), &pos, &zero, 2.2, 0, -1, false, 0);
+    if c.counter_sound {
+        play_stun_se(boma, me);
+    }
+    if c.parry_quake {
+        CameraModule::req_quake(boma, *CAMERA_QUAKE_KIND_M);
+    }
+    log(&format!("COUNTER : joueur {} ({}) a fait un parry", me + 1, kind_name(utility::get_kind(&mut *boma))));
+}
+
+unsafe fn counter_frame(boma: *mut BattleObjectModuleAccessor, me: usize, c: &Cfg) {
+    let f = &mut CFX[me];
+    if f.t < 0 {
+        return;
+    }
+    let t = f.t;
+    f.t += 1;
+    let dur = c.counter_duree.max(20);
+    if t >= dur {
+        counter_kill(boma, f);
+        return;
+    }
+    let cam: [f32; 4] = core::mem::transmute(get_camera_range());
+    let ch = cam[2] - cam[3];
+    if !(ch > 1.0) {
+        return;
+    }
+    let left = match c.side {
+        1 => true,
+        2 => false,
+        _ => me % 2 == 0,
+    };
+    let mut cx = if left { c.counter_x } else { 1.0 - c.counter_x };
+    let cy = c.counter_y;
+    // 1) arrive en grossissant (6 images), 2) doré, 3) orange, 4) rouge, 5) se brouille et disparaît
+    let tf = t as f32;
+    // l'arrivée garde sa vitesse ; le reste de l'animation (doré → orange → rouge → brouillé) s'étire sur counter_duree
+    let uf = if t < 6 { tf } else { 6.0 + (tf - 6.0) * (C_END - 6) as f32 / (dur - 6) as f32 };
+    let u = uf as i32;
+    let scale = if t < 6 { 1.45 - 0.45 * (1.0 - (1.0 - tf / 6.0).powi(2)) } else { 1.0 };
+    let gold = (1.0, 1.0, 1.0);
+    let orange = (1.0, 0.82, 0.62);
+    let red = (1.0, 0.42, 0.34);
+    let dark = (0.8, 0.2, 0.18);
+    let rgb = if u < 40 { gold } else if u < 60 { lerp3(gold, orange, (uf - 40.0) / 20.0) } else if u < 78 { lerp3(orange, red, (uf - 60.0) / 18.0) } else { lerp3(red, dark, (uf - 78.0) / 6.0) };
+    let mut alpha = if t < 6 { 0.75 + 0.25 * tf / 6.0 } else { 1.0 };
+    if u >= 78 {
+        alpha = (1.0 - (uf - 78.0) / (C_END - 78) as f32).max(0.0);
+        // brouillage : petits sauts gauche / droite
+        cx += if t % 2 == 0 { 0.006 } else { -0.006 };
+    }
+    let hh = c.counter_size * ch * scale;
+    let ww = hh * 4.0;
+    place(boma, &mut f.main, "sys_combohud_counter", cam, c, cx, cy, ww, hh, alpha);
+    if f.main != NONE {
+        EffectModule::set_rgb(boma, f.main, rgb.0, rgb.1, rgb.2);
+    }
+    // traînée de feu derrière, au début
+    if t < 15 {
+        let a = 1.0 - tf / 15.0;
+        let sx = if left { cx + 0.05 } else { cx - 0.05 };
+        place(boma, &mut f.swoosh, "sys_combohud_swoosh", cam, c, sx, cy + 0.005, ww * 1.2, hh * 0.8, a);
+    } else {
+        kill(boma, &mut f.swoosh);
+    }
+    // étincelles qui scintillent
+    let offs = [(-0.085, -0.045, 0.30), (0.072, -0.05, 0.24), (0.095, 0.03, 0.18), (-0.035, 0.045, 0.15)];
+    for (k, (dx, dy, sz)) in offs.iter().enumerate() {
+        let start = 6 + 3 * k as i32;
+        let stop = 70 - 8 * k as i32;
+        if u >= start && u < stop {
+            let tw = 0.55 + 0.45 * ((tf * 0.45 + k as f32 * 1.7).sin());
+            let ss = sz * hh * (0.8 + 0.4 * tw);
+            let dxs = if left { *dx } else { -*dx };
+            place(boma, &mut f.sparks[k], "sys_combohud_spark", cam, c, cx + dxs, cy + dy, ss, ss, tw * alpha);
+            if f.sparks[k] != NONE {
+                EffectModule::set_rgb(boma, f.sparks[k], rgb.0, rgb.1, rgb.2);
+            }
+        } else {
+            kill(boma, &mut f.sparks[k]);
+        }
+    }
+}
+
+// ------------------------------------------------------------------ DANGER (paliers) et STUN! (15 coups)
+
+#[derive(Clone, Copy)]
+struct BannerFx {
+    start: bool,
+    t: i32,
+    main: u32,
+    swoosh: u32,
+    sparks: [u32; 4],
+    victim: u32,
+    stars: u32,
+}
+const BINIT: BannerFx = BannerFx { start: false, t: -1, main: NONE, swoosh: NONE, sparks: [NONE; 4], victim: 0, stars: 0 };
+static mut DFX: [BannerFx; 8] = [BINIT; 8];
+static mut SFX: [BannerFx; 8] = [BINIT; 8];
+/// FOCUS (effondrement au parry) : bandeau du côté de l'adversaire + fond sombre / traits sur lui
+static mut FFX: [BannerFx; 8] = [BINIT; 8];
+static mut FOCUS_LEFT: [bool; 8] = [false; 8];
+static mut FOCUS_TGT: [u32; 8] = [0; 8];
+static mut FOCUS_BG: [u32; 8] = [0; 8];
+static mut FOCUS_LN: [u32; 8] = [0; 8];
+/// zoom FOCUS en cours (à défaire à la fin, même si le bandeau est déjà effacé)
+static mut FOCUS_ZOOM: [bool; 8] = [false; 8];
+
+unsafe fn banner_kill(boma: *mut BattleObjectModuleAccessor, f: &mut BannerFx) {
+    kill(boma, &mut f.main);
+    kill(boma, &mut f.swoosh);
+    for h in f.sparks.iter_mut() {
+        kill(boma, h);
+    }
+    if f.stars != 0 && f.victim != 0 && sv_battle_object::is_active(f.victim) {
+        let vb = sv_battle_object::module_accessor(f.victim);
+        if !vb.is_null() && EffectModule::is_exist_effect(vb, f.stars) {
+            EffectModule::kill(vb, f.stars, true, true);
+        }
+    }
+    f.stars = 0;
+    f.victim = 0;
+    f.t = -1;
+    f.start = false;
+}
+
+/// DANGER : arrive de la droite, s'arrête au milieu (doré → orange → rouge), repart à gauche
+unsafe fn danger_frame(boma: *mut BattleObjectModuleAccessor, me: usize, c: &Cfg) {
+    let f = &mut DFX[me];
+    if f.start {
+        banner_kill(boma, f);
+        f.t = 0;
+    }
+    if f.t < 0 {
+        return;
+    }
+    const IN: i32 = 8;
+    const HOLD: i32 = 52;
+    const OUT: i32 = 9;
+    let t = f.t;
+    f.t += 1;
+    if t >= IN + HOLD + OUT {
+        banner_kill(boma, f);
+        return;
+    }
+    let cam: [f32; 4] = core::mem::transmute(get_camera_range());
+    let ch = cam[2] - cam[3];
+    let cw = cam[1] - cam[0];
+    if !(ch > 1.0 && cw > 1.0) {
+        return;
+    }
+    let tf = t as f32;
+    let x = if t < IN {
+        let k = 1.0 - (1.0 - tf / IN as f32).powi(3);
+        0.5 + 0.8 * (1.0 - k)
+    } else if t < IN + HOLD {
+        0.5 - (tf - IN as f32) * 0.0003
+    } else {
+        let k = ((tf - (IN + HOLD) as f32) / OUT as f32).powi(2);
+        0.5 - HOLD as f32 * 0.0003 - 0.9 * k
+    };
+    let u = tf - IN as f32;
+    let gold = (1.0, 1.0, 1.0);
+    let orange = (1.0, 0.82, 0.62);
+    let red = (1.0, 0.42, 0.34);
+    let dark = (0.8, 0.2, 0.18);
+    let rgb = if u < 16.0 { gold } else if u < 30.0 { lerp3(gold, orange, (u - 16.0) / 14.0) } else if u < 44.0 { lerp3(orange, red, (u - 30.0) / 14.0) } else { lerp3(red, dark, (u - 44.0) / 8.0) };
+    let hh = c.danger_size * ch;
+    let ww = hh * 4.0;
+    let y = c.danger_y;
+    place(boma, &mut f.main, "sys_combohud_danger", cam, c, x, y, ww, hh, 1.0);
+    if f.main != NONE {
+        EffectModule::set_rgb(boma, f.main, rgb.0, rgb.1, rgb.2);
+    }
+    // traînée pendant l'entrée et la sortie
+    let wf = ww / cw;
+    if t < IN || t >= IN + HOLD {
+        let off = if t < IN { wf * 0.45 } else { -wf * 0.45 };
+        place(boma, &mut f.swoosh, "sys_combohud_swoosh", cam, c, x + off, y, ww * 1.1, hh * 0.7, 1.0);
+    } else {
+        kill(boma, &mut f.swoosh);
+    }
+    // étincelles pendant l'arrêt
+    let offs = [(-0.33, -0.09, 0.22), (0.30, -0.10, 0.18), (0.36, 0.07, 0.14), (-0.12, 0.10, 0.11)];
+    for (k, (dx, dy, sz)) in offs.iter().enumerate() {
+        if t >= IN && t < IN + HOLD - 6 {
+            let tw = 0.55 + 0.45 * (tf * 0.45 + k as f32 * 1.7).sin();
+            let ss = sz * ww * (0.8 + 0.4 * tw);
+            place(boma, &mut f.sparks[k], "sys_combohud_spark", cam, c, x + dx * wf, y + dy * ww / ch, ss, ss, tw);
+            if f.sparks[k] != NONE {
+                EffectModule::set_rgb(boma, f.sparks[k], rgb.0, rgb.1, rgb.2);
+            }
+        } else {
+            kill(boma, &mut f.sparks[k]);
+        }
+    }
+}
+
+/// STUN! sous le compteur + étoiles d'étourdissement sur l'adversaire
+unsafe fn stun_frame(boma: *mut BattleObjectModuleAccessor, me: usize, c: &Cfg) {
+    // « ADVANTAGE!! » en italique violet, sous le COUNTER du joueur (même animation que le COUNTER)
+    let f = &mut SFX[me];
+    if f.start {
+        banner_kill(boma, f);
+        f.t = 0;
+    }
+    if f.t < 0 {
+        return;
+    }
+    // adv_duree : temps d'affichage d'ADVANTAGE!! (0 = même durée que le COUNTER)
+    let end = (if c.adv_duree > 0 { c.adv_duree } else { c.counter_duree }).max(20);
+    let t = f.t;
+    f.t += 1;
+    if t >= end {
+        banner_kill(boma, f);
+        return;
+    }
+    let cam: [f32; 4] = core::mem::transmute(get_camera_range());
+    let ch = cam[2] - cam[3];
+    if !(ch > 1.0) {
+        return;
+    }
+    let left = match c.side {
+        1 => true,
+        2 => false,
+        _ => me % 2 == 0,
+    };
+    let tf = t as f32;
+    let fade0 = end - 14;
+    let scale = if t < 6 { 1.45 - 0.45 * (1.0 - (1.0 - tf / 6.0).powi(2)) } else { 1.0 };
+    let mut alpha = if t < 6 { 0.75 + 0.25 * tf / 6.0 } else { 1.0 };
+    let mut x = if left { c.counter_x } else { 1.0 - c.counter_x };
+    if t >= fade0 {
+        alpha = (1.0 - (tf - fade0 as f32) / 14.0).max(0.0);
+        x += if t % 2 == 0 { 0.005 } else { -0.005 };
+    }
+    let y = c.counter_y + c.adv_dy;
+    let hh = c.adv_size * ch * scale;
+    let ww = hh * 5.333;
+    place(boma, &mut f.main, "sys_combohud_adv", cam, c, x, y, ww, hh, alpha);
+}
+
+/// Au parry : l'adversaire le plus proche reçoit un coup « effondrement » (attribut de l'Attaque Focus
+/// de Ryu/Ken), porté directement sur lui comme une chope, donc même s'il est loin.
+unsafe fn crumple_nearest(fighter: &mut L2CFighterCommon, boma: *mut BattleObjectModuleAccessor, me: usize, dmg: f32) -> u32 {
+    let mx = PostureModule::pos_x(boma);
+    let my = PostureModule::pos_y(boma);
+    let mut best: Option<(f32, u32)> = None;
+    for k in 0..8 {
+        if k == me || BOMA_OF[k] == 0 {
+            continue;
+        }
+        let ob = BOMA_OF[k] as *mut BattleObjectModuleAccessor;
+        let id = (*ob).battle_object_id;
+        if !sv_battle_object::is_active(id) || utility::get_category(&mut *ob) != *BATTLE_OBJECT_CATEGORY_FIGHTER {
+            continue;
+        }
+        let st = StatusModule::status_kind(ob);
+        if [*FIGHTER_STATUS_KIND_DEAD, *FIGHTER_STATUS_KIND_REBIRTH, *FIGHTER_STATUS_KIND_STANDBY, *FIGHTER_STATUS_KIND_ENTRY].contains(&st) {
+            continue;
+        }
+        let (x, y) = (PostureModule::pos_x(ob), PostureModule::pos_y(ob));
+        let d = (x - mx) * (x - mx) + (y - my) * (y - my);
+        if best.map_or(true, |b| d < b.0) {
+            best = Some((d, id));
+        }
+    }
+    let Some((_, tid)) = best else { return 0 };
+    let tb = sv_battle_object::module_accessor(tid);
+    if tb.is_null() {
+        return 0;
+    }
+    // l'état « effondrement » du jeu (celui de l'Attaque Focus de Ryu), au sol ou en l'air
+    DamageModule::add_damage(tb, dmg, 0);
+    let air = StatusModule::situation_kind(tb) == *SITUATION_KIND_AIR;
+    let st = if air { *FIGHTER_STATUS_KIND_SAVING_DAMAGE_AIR } else { *FIGHTER_STATUS_KIND_SAVING_DAMAGE };
+    StatusModule::change_status_request_from_script(tb, st, true);
+    log(&format!("parry : effondrement de l'adversaire {:x} ({})", tid, if air { "en l'air" } else { "au sol" }));
+    tid
+}
+
+/// FOCUS : arrêt sur image, écran assombri, traits, zoom sur l'adversaire, son, texte violet de son côté
+unsafe fn focus_start(boma: *mut BattleObjectModuleAccessor, me: usize, tid: u32, c: &Cfg) {
+    let tb = sv_battle_object::module_accessor(tid);
+    if tb.is_null() {
+        return;
+    }
+    focus_end(me);
+    let te = WorkModule::get_int(tb, *FIGHTER_INSTANCE_WORK_ID_INT_ENTRY_ID).clamp(0, 7) as usize;
+    FOCUS_LEFT[me] = match c.side { 1 => true, 2 => false, _ => te % 2 == 0 };
+    FOCUS_TGT[me] = tid;
+    FFX[me].start = true;
+    let zero = Vector3f { x: 0.0, y: 0.0, z: 0.0 };
+    if c.focus_sombre > 0.0 {
+        let h = EffectModule::req_on_joint(tb, Hash40::new("sys_bg_black"), Hash40::new("top"), &zero, &zero, 1.0, &zero, &zero, true, 0, 0, 0) as u32;
+        if h != 0 {
+            EffectModule::set_alpha(tb, h, c.focus_sombre);
+            FOCUS_BG[me] = h;
+        }
+    }
+    if c.focus_traits {
+        // traits du fond « coup final » du jeu, passés en blanc
+        let h = EffectModule::req_on_joint(tb, Hash40::new("sys_bg_finishhit"), Hash40::new("top"), &zero, &zero, 1.0, &zero, &zero, true, 0, 0, 0) as u32;
+        if h != 0 {
+            EffectModule::set_rgb(tb, h, 2.0, 1.55, 1.1);
+            EffectModule::set_alpha(tb, h, 0.8);
+            FOCUS_LN[me] = h;
+        }
+    }
+    if c.focus_gel > 0 {
+        StopModule::set_hit_stop_frame(tb, c.focus_gel, false);
+        StopModule::set_hit_stop_frame(boma, c.focus_gel, false);
+    }
+    if c.focus_zoom > 0.0 {
+        CameraModule::zoom_in(tb, 3, 0, c.focus_zoom, &smash::phx::Vector2f { x: 0.0, y: 0.0 }, true);
+        FOCUS_ZOOM[me] = true;
+    }
+    if !SE_FOCUS.is_empty() {
+        SoundModule::play_se(boma, Hash40::new(&SE_FOCUS), true, false, false, false, enSEType(0));
+    }
+}
+
+unsafe fn focus_end(me: usize) {
+    let tid = FOCUS_TGT[me];
+    let mut zoom_done = false;
+    if tid != 0 && sv_battle_object::is_active(tid) {
+        let tb = sv_battle_object::module_accessor(tid);
+        if !tb.is_null() {
+            for h in [FOCUS_BG[me], FOCUS_LN[me]] {
+                if h != 0 && EffectModule::is_exist_effect(tb, h) {
+                    EffectModule::kill(tb, h, true, true);
+                }
+            }
+            // bug corrigé : avant, le bandeau était effacé AVANT ce test (t = -1) et le zoom ne se défaisait jamais
+            if FOCUS_ZOOM[me] {
+                CameraModule::zoom_out(tb, 6);
+                zoom_done = true;
+            }
+        }
+    }
+    // l'adversaire a disparu (KO…) : on défait le zoom avec le joueur qui a fait le parry
+    if FOCUS_ZOOM[me] && !zoom_done {
+        let b = BOMA_OF[me] as *mut BattleObjectModuleAccessor;
+        if !b.is_null() {
+            CameraModule::zoom_out(b, 6);
+        }
+    }
+    FOCUS_ZOOM[me] = false;
+    FOCUS_BG[me] = 0;
+    FOCUS_LN[me] = 0;
+    FOCUS_TGT[me] = 0;
+}
+
+unsafe fn focus_frame(boma: *mut BattleObjectModuleAccessor, me: usize, c: &Cfg) {
+    let f = &mut FFX[me];
+    if f.start {
+        banner_kill(boma, f);
+        f.t = 0;
+    }
+    if f.t < 0 {
+        return;
+    }
+    let end = c.focus_duree.max(20);
+    let t = f.t;
+    f.t += 1;
+    if t >= end {
+        banner_kill(boma, &mut FFX[me]);
+        focus_end(me);
+        return;
+    }
+    let cam: [f32; 4] = core::mem::transmute(get_camera_range());
+    let ch = cam[2] - cam[3];
+    if !(ch > 1.0) {
+        return;
+    }
+    let left = FOCUS_LEFT[me];
+    let tf = t as f32;
+    let fade0 = end - 12;
+    let scale = if t < 6 { 1.5 - 0.5 * (1.0 - (1.0 - tf / 6.0).powi(2)) } else { 1.0 };
+    let mut alpha = if t < 6 { 0.75 + 0.25 * tf / 6.0 } else { 1.0 };
+    let x = if left { c.counter_x } else { 1.0 - c.counter_x };
+    if t >= fade0 {
+        alpha = (1.0 - (tf - fade0 as f32) / 12.0).max(0.0);
+    }
+    let hh = c.focus_size * ch * scale;
+    let ww = hh * 5.333;
+    place(boma, &mut f.main, "sys_combohud_focus", cam, c, x, c.focus_y, ww, hh, alpha);
+}
+
+unsafe extern "C" fn fighter_frame(fighter: &mut L2CFighterCommon) {
+    let boma = fighter.module_accessor;
+    let me = entry(boma);
+    vie_frame(boma, me);
+    let s = &mut ST[me];
+    s.tick = s.tick.wrapping_add(1);
+    let status = StatusModule::status_kind(boma);
+    if !SEEN[me] {
+        SEEN[me] = true;
+        log(&format!("perso vu : joueur {} = {} (ready_go={})", me + 1, kind_name(utility::get_kind(&mut *boma)), sv_information::is_ready_go()));
+    }
+    let dead = [*FIGHTER_STATUS_KIND_DEAD, *FIGHTER_STATUS_KIND_REBIRTH, *FIGHTER_STATUS_KIND_ENTRY, *FIGHTER_STATUS_KIND_STANDBY,
+                *FIGHTER_STATUS_KIND_WIN, *FIGHTER_STATUS_KIND_LOSE].contains(&status);
+    // relit config.txt une fois au début de chaque match (avant le « GO »)
+    if !sv_information::is_ready_go() {
+        if !CFG_RELOADED {
+            CFG_RELOADED = true;
+            load_cfg();
+        }
+    } else {
+        CFG_RELOADED = false;
+    }
+    if dead || !sv_information::is_ready_go() {
+        counter_kill(boma, &mut CFX[me]);
+        banner_kill(boma, &mut DFX[me]);
+        banner_kill(boma, &mut SFX[me]);
+        if FFX[me].t >= 0 { banner_kill(boma, &mut FFX[me]); focus_end(me); }
+        PARRY_PREV[me] = false;
+        PARA_REQ[me] = 0;
+        if PARA_T[me] > 0 && PARA_H[me] != 0 && EffectModule::is_exist_effect(boma, PARA_H[me]) {
+            EffectModule::kill(boma, PARA_H[me], true, true);
+        }
+        PARA_T[me] = 0;
+        PARA_H[me] = 0;
+        if ZOOM_T[me] > 0 {
+            ZOOM_T[me] = 0;
+            CameraModule::zoom_out(boma, 1);
+        }
+        hide_all(boma, s);
+        let t = s.tick;
+        *s = INIT;
+        s.tick = t;
+        return;
+    }
+    BOMA_OF[me] = boma as usize;
+    let c = CFG;
+    paralysis_frame(boma, me);
+    if PARA_ATK[me] > 0 {
+        PARA_ATK[me] -= 1;
+        if PARA_ATK[me] == 0 {
+            AttackModule::clear(boma, 7, false);
+        }
+    }
+    if ZOOM_T[me] > 0 {
+        ZOOM_T[me] -= 1;
+        if ZOOM_T[me] == 0 {
+            CameraModule::zoom_out(boma, 6);
+        }
+    }
+    // spike : la victime part en « éjection météore » → son DANGER pour celui qui l'a frappée
+    let meteor = status == *FIGHTER_STATUS_KIND_DAMAGE_FLY_METEOR;
+    if meteor && !METEOR_PREV[me] && c.danger_spike {
+        let a = LAST_ATTACKER[me];
+        if a >= 0 && (a as usize) < 8 && a as usize != me {
+            ST[a as usize].danger = true;
+        }
+    }
+    METEOR_PREV[me] = meteor;
+    stun_se_frame(boma, me);
+    if s.danger {
+        s.danger = false;
+        if !SE_DANGER.is_empty() {
+            SoundModule::play_se(boma, Hash40::new(&SE_DANGER), true, false, false, false, enSEType(0));
+        }
+    }
+    if s.cutin {
+        s.cutin = false;
+        // portrait de Final Smash du jeu : chara_6 du perso et de son costume (skins modés compris)
+        start_cutin(fighter, boma);
+        log(&format!("portrait de Final Smash : joueur {}", me + 1));
+    }
+    if s.quake_t >= 0 {
+        if s.quake_t == 0 || s.quake_t == 18 {
+            CameraModule::req_quake(boma, *CAMERA_QUAKE_KIND_L);
+        }
+        s.quake_t += 1;
+        if s.quake_t > 18 {
+            s.quake_t = -1;
+        }
+    }
+    if s.snd {
+        s.snd = false;
+        play_stun_se(boma, me);
+    }
+    if c.effets {
+        danger_frame(boma, me, &c);
+        stun_frame(boma, me, &c);
+        focus_frame(boma, me, &c);
+    } else {
+        if DFX[me].t >= 0 { banner_kill(boma, &mut DFX[me]); }
+        if SFX[me].t >= 0 { banner_kill(boma, &mut SFX[me]); }
+        if FFX[me].t >= 0 { banner_kill(boma, &mut FFX[me]); focus_end(me); }
+    }
+    if c.counter {
+        let parry = status == *FIGHTER_STATUS_KIND_GUARD_DAMAGE
+            && WorkModule::is_flag(boma, *FIGHTER_STATUS_GUARD_ON_WORK_FLAG_JUST_SHIELD);
+        if parry && !PARRY_PREV[me] {
+            counter_start(boma, me, &c);
+            let mut focused = false;
+            if c.parry_crumple {
+                let tid = crumple_nearest(fighter, boma, me, c.parry_paralysie_degats.max(1.0));
+                if tid != 0 && c.parry_focus && c.effets {
+                    focus_start(boma, me, tid, &c);
+                    focused = true;
+                }
+            } else if c.parry_paralysie > 0 && c.parry_paralysie_degats > 0.0 {
+                // vraie paralysie du jeu (comme le Paralyseur de Samus sans armure) : un coup paralysant autour du perso
+                macros::ATTACK(fighter, 7, 0, Hash40::new("top"), c.parry_paralysie_degats, 361, 0, 20, 0, 16.0, 0.0, 10.0, 0.0, None, None, None, 1.0, 0.0, *ATTACK_SETOFF_KIND_OFF, *ATTACK_LR_CHECK_POS, false, 0, 0.0, 0, false, false, false, false, true, *COLLISION_SITUATION_MASK_GA, *COLLISION_CATEGORY_MASK_FIGHTER, *COLLISION_PART_MASK_ALL, false, Hash40::new("collision_attr_paralyze"), *ATTACK_SOUND_LEVEL_M, *COLLISION_SOUND_ATTR_ELEC, *ATTACK_REGION_NONE);
+                PARA_ATK[me] = 3;
+                log(&format!("paralysie : coup paralysant du joueur {}", me + 1));
+            }
+            if c.parry_danger && c.effets {
+                // même animation que les paliers de combo : DANGER + son + 2 tremblements
+                ST[me].danger = true;
+                ST[me].quake_t = 0;
+                DFX[me].start = true;
+            }
+            if c.parry_zoom > 0.0 && !focused {
+                CameraModule::zoom_in(boma, 3, 0, c.parry_zoom, &smash::phx::Vector2f { x: 0.0, y: 0.0 }, true);
+                ZOOM_T[me] = c.parry_zoom_duree;
+            }
+        }
+        PARRY_PREV[me] = parry;
+        // contre déclenché (Ike, Marth, Little Mac…) : COUNTER + portrait de Final Smash
+        let contre = c.contre && in_contre(boma);
+        if contre && !CONTRE_PREV[me] {
+            CRIT_DONE[me] = false;
+            counter_start(boma, me, &c);
+            if c.effets {
+                start_cutin(fighter, boma);
+            }
+            log(&format!("contre : joueur {} ({})", me + 1, kind_name(utility::get_kind(&mut *boma))));
+        }
+        CONTRE_PREV[me] = contre;
+        // le coup du contre a touché : zoom de coup critique (même fonction que HDR pour le side-B de Lucario)
+        if CRIT_REQ[me] != 0 {
+            let tid = CRIT_REQ[me];
+            CRIT_REQ[me] = 0;
+            if sv_battle_object::is_active(tid) {
+                let tb = sv_battle_object::module_accessor(tid);
+                if !tb.is_null() {
+                    // zoom de la caméra sur le perso + arrêt sur image + son de coup critique
+                    // (la fonction « coup critique » du jeu plantait avec les persos autres que Lucario)
+                    CameraModule::zoom_in(boma, 3, 0, 1.7, &smash::phx::Vector2f { x: 0.0, y: 0.0 }, true);
+                    ZOOM_T[me] = 26;
+                    StopModule::set_hit_stop_frame(boma, 14, false);
+                    StopModule::set_hit_stop_frame(tb, 14, false);
+                    SoundModule::play_se(boma, Hash40::new("se_common_criticalhit"), true, false, false, false, enSEType(0));
+                    log(&format!("zoom du contre : joueur {}", me + 1));
+                }
+            }
+        }
+        if c.counter_test && me == 0 {
+            CTEST_T += 1;
+            if CTEST_T % 150 == 1 {
+                counter_start(boma, me, &c);
+            }
+        }
+        counter_frame(boma, me, &c);
+    } else if CFX[me].t >= 0 {
+        counter_kill(boma, &mut CFX[me]);
+    }
+    if c.test && me == 0 {
+        TEST_A.hits = 12;
+        draw_at(boma, &mut TEST_A, &c, 1.0, "sys_combohud_", true);
+        return;
+    }
+    let is_cpu = {
+        let mgr = FIGHTER_MANAGER;
+        if mgr.is_null() {
+            false
+        } else {
+            let info = FighterManager::get_fighter_information(mgr, FighterEntryID(me as i32));
+            !info.is_null() && FighterInformation::is_operation_cpu(info)
+        }
+    };
+    let cpu_ok = c.cpu || !is_cpu;
+    // délai pour placer le coup suivant : grace_cpu pour les ordinateurs (si réglé), sinon grace
+    let grace = if is_cpu && c.grace_cpu >= 0 { c.grace_cpu } else { c.grace };
+    if !allowed(boma) || !cpu_ok {
+        hide_all(boma, s);
+        s.hits = 0;
+        s.active = false;
+        return;
+    }
+    s.since += 1;
+    // le combo tient tant que l'adversaire est étourdi / saisi / au sol, pendant le Final Smash,
+    // et encore « grace » images après qu'il a récupéré
+    if s.active {
+        let held = s.since <= 3
+            || StopModule::is_stop(boma)
+            || WorkModule::is_flag(boma, *FIGHTER_INSTANCE_WORK_ID_FLAG_FINAL)
+            || opponent_stunned(me);
+        if held {
+            s.free = 0;
+        } else {
+            s.free += 1;
+            if s.free > grace {
+                s.active = false;
+                s.linger = c.linger + FADE;
+            }
+        }
+    }
+    if s.pop > 0 {
+        s.pop -= 1;
+    }
+    let visible = s.hits >= c.min_hits && (s.active || s.linger > 0);
+    if !visible {
+        if s.linger > 0 {
+            s.linger -= 1;
+        }
+        hide_all(boma, s);
+        return;
+    }
+    let alpha = if s.active || s.linger > FADE { 1.0 } else { s.linger as f32 / FADE as f32 };
+    draw(boma, me, s, &c, alpha);
+    if !s.active {
+        s.linger -= 1;
+        if s.linger <= 0 {
+            s.hits = 0;
+            hide_all(boma, s);
+        }
+    }
+}
+
+#[skyline::main(name = "combo_hud")]
+pub fn main() {
+    unsafe {
+        load_cfg();
+        log("combo_hud démarré");
+        let text_ptr = skyline::hooks::getRegionAddress(skyline::hooks::Region::Text) as *const u8;
+        let text_size = (skyline::hooks::getRegionAddress(skyline::hooks::Region::Rodata) as usize) - (text_ptr as usize);
+        let text = std::slice::from_raw_parts(text_ptr, text_size);
+        if let Some(off) = find_subsequence(text, COLLISION_HIT_CODE) {
+            COLLISION_HIT_OFFSET = off;
+            log(&format!("fonction des coups trouvée : 0x{:x}", off));
+        } else {
+            log("fonction des coups NON trouvée, adresse par défaut 0x67a7b0");
+        }
+    }
+    skyline::install_hooks!(notify_log_event_collision_hit, hit_absolute_hook, hit_absolute_joint_hook, set_shield_type_hook);
+    Agent::new("fighter").on_line(Main, fighter_frame).install();
+}
