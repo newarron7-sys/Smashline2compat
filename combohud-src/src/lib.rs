@@ -211,7 +211,7 @@ parry_zoom = 1.3\nparry_zoom_duree = 14\n\
 advantage_hits = 15\nadv_size = 0.05\nadv_dy = 0.085\n# adv_duree : temps d'affichage d'ADVANTAGE!! en images (60 = 1 s ; 0 = comme le COUNTER)\nadv_duree = 0\n\
 # --- JAUGE DE VIE (mode Endurance seulement) ---\n\
 # La jauge est dans le layout du HUD (fixe à l'écran) ; tout son aspect se règle ici, sans retoucher le layout.\n\
-# vie : 1 = activée · vie_style : 1 = Dragon Ball FighterZ, 2 = Street Fighter, 3 = vert -> rouge, 4 = Guilty Gear Strive (biseau), 5 = Jimmles HUD (textures du mod Jimmles), 6 = jauge de boss (fine, rose, penchée)\n\
+# vie : 1 = activée · vie_style : 1 = Dragon Ball FighterZ, 2 = Street Fighter, 3 = vert -> rouge, 4 = Guilty Gear Strive (biseau), 5 = Jimmles HUD (textures du mod Jimmles), 6 = jauge de boss (fine, violette, penchée, couleur unie)\n\
 # vie_style 6 : vie_dx positif = vers le centre de l'écran pour les deux joueurs\n\
 # vie_pente : biseau du bout (0 = droit, 1 = 45°) · vie_nom : 1 = nom du perso dans la jauge, 0 ou vide = nom et plaque à leur place\n\
 # vie_couleur / vie_couleur_degats / vie_couleur_fond / vie_couleur_contour : couleur en RRGGBB (ex. FFD214) ; vide = celle du modèle\n\
@@ -907,8 +907,9 @@ fn vie_palette(c: &Cfg) -> [(u8, u8, u8); 4] {
         3 => [(0x38, 0xe0, 0x48), (0xff, 0xff, 0xff), (0x18, 0x18, 0x18), (0x00, 0x00, 0x00)],
         4 => [(0xf2, 0xa0, 0x16), (0xe8, 0x24, 0x1c), (0x05, 0x05, 0x06), (0x8a, 0x8a, 0x8a)],
         5 => [(0xff, 0xff, 0xff), (0xff, 0x2c, 0x5c), (0xff, 0xff, 0xff), (0x00, 0x00, 0x00)],
-        // jauge de boss : vie, flash au coup, fond, contour
-        6 => [(0xe4, 0x32, 0xa6), (0xfa, 0xe2, 0xfa), (0x12, 0x0f, 0x16), (0x03, 0x01, 0x02)],
+        // jauge de boss (violet uni) : vie, flash au coup, fond, contour
+        // flash au coup = même couleur que la vie (pas d'effet blanc)
+        6 => [(0x96, 0x46, 0xeb), (0x96, 0x46, 0xeb), (0x12, 0x0f, 0x16), (0x03, 0x01, 0x02)],
         _ => [(0xff, 0xd2, 0x14), (0xf2, 0x1a, 0x14), (0x1a, 0x0f, 0x14), (0x00, 0x00, 0x00)],
     };
     [rgb_of(c.vie_couleur, p[0]), rgb_of(c.vie_couleur_degats, p[1]), rgb_of(c.vie_couleur_fond, p[2]), rgb_of(c.vie_couleur_contour, p[3])]
@@ -1135,12 +1136,12 @@ unsafe fn boss_draw(bar: &mut skyline::nn::ui2d::Pane, k: usize, m: f32, w: f32,
     let e = run / CUT_RUN;
     if let Some(p) = bar.find_pane_by_name_recursive("hb_bk_r") {
         let (a, z) = (d_o + bot, d_i + top);
-        pane_set(p, m * (a + z) / 2.0, y, 1.0, 1.0, z - a, h, pal[2], c.vie_relief);
+        pane_set(p, m * (a + z) / 2.0, y, 1.0, 1.0, z - a, h, pal[2], false);
     }
     if let Some(p) = bar.find_pane_by_name_recursive("hb_bk_c") {
         if run > 0.1 {
             let z = d_i + bot;
-            pane_set(p, m * (z - e / 2.0), y, -m, 1.0, e, h, pal[2], c.vie_relief);
+            pane_set(p, m * (z - e / 2.0), y, -m, 1.0, e, h, pal[2], false);
         } else {
             p.set_visible(false);
         }
@@ -1152,7 +1153,7 @@ unsafe fn boss_draw(bar: &mut skyline::nn::ui2d::Pane, k: usize, m: f32, w: f32,
     if let Some(p) = bar.find_pane_by_name_recursive("hb_fl_r") {
         let z = d_i + top;
         if ratio > 0.0 && z - bnd > 0.25 {
-            pane_set(p, m * (bnd + z) / 2.0, y, 1.0, 1.0, z - bnd, h, col, c.vie_relief);
+            pane_set(p, m * (bnd + z) / 2.0, y, 1.0, 1.0, z - bnd, h, col, false);
         } else {
             p.set_visible(false);
         }
@@ -1160,7 +1161,7 @@ unsafe fn boss_draw(bar: &mut skyline::nn::ui2d::Pane, k: usize, m: f32, w: f32,
     if let Some(p) = bar.find_pane_by_name_recursive("hb_fl_c") {
         if ratio > 0.0 && run > 0.1 {
             let z = d_i + bot;
-            pane_set(p, m * (z - e / 2.0), y, -m, 1.0, e, h, col, c.vie_relief);
+            pane_set(p, m * (z - e / 2.0), y, -m, 1.0, e, h, col, false);
         } else {
             p.set_visible(false);
         }
