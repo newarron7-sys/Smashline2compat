@@ -129,6 +129,10 @@ struct Cfg {
     vie_couleur_contour: i32,
     /// 1 = léger dégradé (haut plus clair)
     vie_relief: bool,
+    /// biseau du bout de la jauge (0 = droit ; 1 = 45°) ; -1 = celui du modèle
+    vie_pente: f32,
+    /// 1 = le nom du perso dans la jauge (façon Strive) ; -1 = selon le modèle
+    vie_nom: i32,
     /// Endurance : à chaque stock (pas seulement la dernière), le perso à 0 PV est éjecté au ralenti, reste, puis disparaît
     ko: bool,
     ko_duree: i32,
@@ -136,7 +140,7 @@ struct Cfg {
     ko_ralenti_force: i32,
 }
 
-const DEFAULT: Cfg = Cfg { enabled: true, x: 0.04, y: 0.40, size: 0.13, side: 0, z: 1.0, quad: 6.5, min_hits: 2, linger: 60, grace: 20, grace_cpu: -1, spacing: 1.0, cpu: true, debug: false, test: false, aspect: 3.5, counter: true, counter_x: 0.10, counter_y: 0.275, counter_size: 0.11, counter_sound: true, counter_test: false, counter_duree: 92, break_hits: 15, danger_hits: 30, danger_spike: true, parry_quake: true, cutin_hits: 25, effets: true, contre: true, contre_zoom: true, parry_paralysie: 1, parry_paralysie_degats: 4.0, parry_crumple: true, parry_danger: true, parry_renvoi: true, parry_focus: true, focus_size: 0.07, focus_y: 0.275, focus_duree: 60, focus_zoom: 1.5, focus_gel: 20, focus_sombre: 0.5, focus_traits: true, parry_zoom: 1.3, parry_zoom_duree: 14, danger_size: 0.13, danger_y: 0.47, stun_hits: 15, adv_size: 0.05, adv_dy: 0.085, adv_duree: 0, vie: true, vie_dx: 0.0, vie_dy: 0.0, vie_w: 400.0, vie_h: 14.0, vie_bord: 3.0, vie_retard: 40, vie_style: 1, vie_couleur: -1, vie_couleur_degats: -1, vie_couleur_fond: -1, vie_couleur_contour: -1, vie_relief: true, ko: true, ko_duree: 180, ko_ralenti: 60, ko_ralenti_force: 2 };
+const DEFAULT: Cfg = Cfg { enabled: true, x: 0.04, y: 0.40, size: 0.13, side: 0, z: 1.0, quad: 6.5, min_hits: 2, linger: 60, grace: 20, grace_cpu: -1, spacing: 1.0, cpu: true, debug: false, test: false, aspect: 3.5, counter: true, counter_x: 0.10, counter_y: 0.275, counter_size: 0.11, counter_sound: true, counter_test: false, counter_duree: 92, break_hits: 15, danger_hits: 30, danger_spike: true, parry_quake: true, cutin_hits: 25, effets: true, contre: true, contre_zoom: true, parry_paralysie: 1, parry_paralysie_degats: 4.0, parry_crumple: true, parry_danger: true, parry_renvoi: true, parry_focus: true, focus_size: 0.07, focus_y: 0.275, focus_duree: 60, focus_zoom: 1.5, focus_gel: 20, focus_sombre: 0.5, focus_traits: true, parry_zoom: 1.3, parry_zoom_duree: 14, danger_size: 0.13, danger_y: 0.47, stun_hits: 15, adv_size: 0.05, adv_dy: 0.085, adv_duree: 0, vie: true, vie_dx: 0.0, vie_dy: 0.0, vie_w: 400.0, vie_h: -1.0, vie_bord: -1.0, vie_retard: 40, vie_style: 4, vie_couleur: -1, vie_couleur_degats: -1, vie_couleur_fond: -1, vie_couleur_contour: -1, vie_relief: true, vie_pente: -1.0, vie_nom: -1, ko: true, ko_duree: 180, ko_ralenti: 60, ko_ralenti_force: 2 };
 static mut CFG: Cfg = DEFAULT;
 static mut CFG_RELOADED: bool = false;
 static mut ONLY: Vec<String> = Vec::new();
@@ -207,11 +211,12 @@ parry_zoom = 1.3\nparry_zoom_duree = 14\n\
 advantage_hits = 15\nadv_size = 0.05\nadv_dy = 0.085\n# adv_duree : temps d'affichage d'ADVANTAGE!! en images (60 = 1 s ; 0 = comme le COUNTER)\nadv_duree = 0\n\
 # --- JAUGE DE VIE (mode Endurance seulement) ---\n\
 # La jauge est dans le layout du HUD (fixe à l'écran) ; tout son aspect se règle ici, sans retoucher le layout.\n\
-# vie : 1 = activée · vie_style : 1 = Dragon Ball FighterZ, 2 = Street Fighter, 3 = vert -> rouge, 4 = Guilty Gear Strive\n\
+# vie : 1 = activée · vie_style : 1 = Dragon Ball FighterZ, 2 = Street Fighter, 3 = vert -> rouge, 4 = Guilty Gear Strive (biseau + nom dans la jauge)\n\
+# vie_pente : biseau du bout (0 = droit, 1 = 45°) · vie_nom : 1 = nom du perso dans la jauge, 0 = à sa place d'origine (vide = selon le modèle)\n\
 # vie_couleur / vie_couleur_degats / vie_couleur_fond / vie_couleur_contour : couleur en RRGGBB (ex. FFD214) ; vide = celle du modèle\n\
 # vie_w : longueur · vie_h : épaisseur · vie_bord : contour · vie_dx / vie_dy : décalage (unités du HUD : l'écran fait 1920 x 1080 ; vie_dy positif = plus haut)\n\
 # vie_relief : 1 = léger dégradé · vie_retard : images avant que la partie « dégâts » se vide\n\
-vie = 1\nvie_style = 1\nvie_couleur =\nvie_couleur_degats =\nvie_couleur_fond =\nvie_couleur_contour =\nvie_w = 400\nvie_h = 14\nvie_bord = 3\nvie_dx = 0\nvie_dy = 0\nvie_relief = 1\nvie_retard = 40\n\
+vie = 1\nvie_style = 4\nvie_pente =\nvie_nom =\nvie_couleur =\nvie_couleur_degats =\nvie_couleur_fond =\nvie_couleur_contour =\nvie_w = 400\nvie_h =\nvie_bord =\nvie_dx = 0\nvie_dy = 0\nvie_relief = 1\nvie_retard = 40\n\
 # --- KO EN ENDURANCE (toutes les stocks) ---\n\
 # ko : 1 = à 0 PV, même s'il reste des stocks, le perso est éjecté au ralenti, reste sur le terrain puis disparaît\n\
 # ko_duree : images entre le KO et la disparition (60 = 1 s) · ko_ralenti : durée du ralenti (0 = pas de ralenti) · ko_ralenti_force : 2 = 2 fois plus lent\n\
@@ -340,7 +345,9 @@ unsafe fn load_cfg() {
                     "vie_dy" => c.vie_dy = f,
                     "vie_w" if f >= 10.0 => c.vie_w = f,
                     "vie_h" if f >= 1.0 => c.vie_h = f,
-                    "vie_bord" => c.vie_bord = f.max(0.0),
+                    "vie_bord" if f >= 0.0 => c.vie_bord = f,
+                    "vie_pente" if f >= 0.0 => c.vie_pente = f.min(3.0),
+                    "vie_nom" => c.vie_nom = if f != 0.0 { 1 } else { 0 },
                     "vie_style" => c.vie_style = (f as i32).clamp(1, 4),
                     "vie_relief" => c.vie_relief = f != 0.0,
                     "vie_retard" => c.vie_retard = (f as i32).max(0),
@@ -890,10 +897,20 @@ fn vie_palette(c: &Cfg) -> [(u8, u8, u8); 4] {
     let p = match c.vie_style {
         2 => [(0xf8, 0xc8, 0x10), (0xe0, 0x20, 0x20), (0x20, 0x20, 0x28), (0x00, 0x00, 0x00)],
         3 => [(0x38, 0xe0, 0x48), (0xff, 0xff, 0xff), (0x18, 0x18, 0x18), (0x00, 0x00, 0x00)],
-        4 => [(0xff, 0xd8, 0x30), (0xff, 0x50, 0x10), (0x30, 0x0c, 0x10), (0x10, 0x00, 0x00)],
+        4 => [(0xf2, 0xa0, 0x16), (0xe8, 0x24, 0x1c), (0x05, 0x05, 0x06), (0x8a, 0x8a, 0x8a)],
         _ => [(0xff, 0xd2, 0x14), (0xf2, 0x1a, 0x14), (0x1a, 0x0f, 0x14), (0x00, 0x00, 0x00)],
     };
     [rgb_of(c.vie_couleur, p[0]), rgb_of(c.vie_couleur_degats, p[1]), rgb_of(c.vie_couleur_fond, p[2]), rgb_of(c.vie_couleur_contour, p[3])]
+}
+
+/// réglages effectifs (le modèle donne les valeurs non réglées) : (épaisseur, contour, biseau, nom)
+fn vie_dims(c: &Cfg) -> (f32, f32, f32, bool) {
+    let strive = c.vie_style == 4;
+    let h = if c.vie_h > 0.0 { c.vie_h } else if strive { 26.0 } else { 14.0 };
+    let b = if c.vie_bord >= 0.0 { c.vie_bord } else if strive { 5.0 } else { 3.0 };
+    let s = if c.vie_pente >= 0.0 { c.vie_pente } else if strive { 1.0 } else { 0.0 };
+    let nom = if c.vie_nom >= 0 { c.vie_nom == 1 } else { strive };
+    (h, b, s, nom)
 }
 
 unsafe fn pic_color(pane: &mut skyline::nn::ui2d::Pane, rgb: (u8, u8, u8), relief: bool, k: f32) {
@@ -905,13 +922,60 @@ unsafe fn pic_color(pane: &mut skyline::nn::ui2d::Pane, rgb: (u8, u8, u8), relie
     pic.vertex_colors = [top, top, bot, bot];
 }
 
-/// position d'origine de la jauge dans le layout (pour le décalage vie_dx / vie_dy)
+/// part du biseau dans la texture de l'embout (le biseau occupe 46 px sur 64)
+const CUT_RUN: f32 = 46.0 / 64.0;
+
+/// une couche de la jauge : rectangle de xa (bord extérieur) à l'embout, puis l'embout biseauté jusqu'à xc.
+/// Coordonnées « joueur 1 » (bout intérieur vers +x) ; m = -1 retourne tout (joueur de droite).
+unsafe fn vie_layer(bar: &mut skyline::nn::ui2d::Pane, name: &str, xa: f32, xc: f32, hh: f32, cap: f32, m: f32, rgb: (u8, u8, u8), relief: bool, k: f32) {
+    use smash::ui2d::SmashPane;
+    let len = xc - xa;
+    let rn = format!("hb_{}_r", name);
+    let cn = format!("hb_{}_c", name);
+    if len <= 0.5 {
+        if let Some(p) = bar.find_pane_by_name_recursive(&rn) { p.set_visible(false); }
+        if let Some(p) = bar.find_pane_by_name_recursive(&cn) { p.set_visible(false); }
+        return;
+    }
+    let ec = if cap > 0.0 { cap.min(len) } else { 0.0 };
+    if let Some(p) = bar.find_pane_by_name_recursive(&cn) {
+        if ec > 0.0 {
+            p.pos_x = m * (xc - ec / 2.0);
+            p.pos_y = 0.0;
+            p.size_x = ec;
+            p.size_y = hh;
+            p.scale_x = -m;
+            p.set_visible(true);
+            pic_color(p, rgb, relief, k);
+        } else {
+            p.set_visible(false);
+        }
+    }
+    if let Some(p) = bar.find_pane_by_name_recursive(&rn) {
+        let xb = xc - ec;
+        if xb - xa > 0.25 {
+            p.pos_x = m * (xa + xb) / 2.0;
+            p.pos_y = 0.0;
+            p.size_x = xb - xa;
+            p.size_y = hh;
+            p.set_visible(true);
+            pic_color(p, rgb, relief, k);
+        } else {
+            p.set_visible(false);
+        }
+    }
+}
+
+/// position d'origine de la jauge et du nom dans le layout (pour vie_dx / vie_dy et pour remettre le nom)
 static mut VIE_BASE: [[f32; 2]; 8] = [[f32::NAN; 2]; 8];
+static mut NAME_BASE: [[f32; 2]; 8] = [[f32::NAN; 2]; 8];
+static mut NAME_MOVED: [bool; 8] = [false; 8];
 
 unsafe fn vie_draw_hud(root: &skyline::nn::ui2d::Pane) {
     use smash::ui2d::SmashPane;
     let c = CFG;
     let pal = vie_palette(&c);
+    let (h, b, s, nom) = vie_dims(&c);
     for k in 0..4usize {
         let pname = format!("p{}", k + 1);
         let Some(panel) = root.find_pane_by_name_recursive(&pname) else { continue };
@@ -920,8 +984,19 @@ unsafe fn vie_draw_hud(root: &skyline::nn::ui2d::Pane) {
         if VIE_TTL[k] > 0 {
             VIE_TTL[k] -= 1;
         }
+        let name_pane = panel.find_pane_by_name_recursive("set_txt_00");
         if !show {
             bar.set_visible(false);
+            if NAME_MOVED[k] {
+                if let Some(t) = name_pane {
+                    t.pos_x = NAME_BASE[k][0];
+                    t.pos_y = NAME_BASE[k][1];
+                }
+                for nb in ["name_bg", "name_bg_line"] {
+                    if let Some(p) = panel.find_pane_by_name_recursive(nb) { p.set_visible(true); }
+                }
+                NAME_MOVED[k] = false;
+            }
             continue;
         }
         if VIE_BASE[k][0].is_nan() {
@@ -930,40 +1005,65 @@ unsafe fn vie_draw_hud(root: &skyline::nn::ui2d::Pane) {
         bar.pos_x = VIE_BASE[k][0] + c.vie_dx;
         bar.pos_y = VIE_BASE[k][1] + c.vie_dy;
         bar.set_visible(true);
-        let (w, h, b) = (c.vie_w, c.vie_h, c.vie_bord);
-        // la jauge se vide du côté du portrait : la pièce « fill » est ancrée sur le bord intérieur
-        let right_anchor = bar.find_pane_by_name_recursive("hpbar_fill").map(|p| p.pos_x > 0.0).unwrap_or(true);
-        let ax = if right_anchor { w / 2.0 } else { -w / 2.0 };
+        // joueur de gauche (portrait à gauche) : bout biseauté à droite ; joueur de droite : en miroir.
+        // Dans le layout, l'embout du joueur de gauche est retourné (échelle -1).
+        if VIE_M[k] == 0.0 {
+            VIE_M[k] = match bar.find_pane_by_name_recursive("hb_fl_c") {
+                Some(p) => if p.scale_x < 0.0 { 1.0 } else { -1.0 },
+                None => 1.0,
+            };
+        }
+        let m = VIE_M[k];
+        let w = c.vie_w;
         let ratio = VIE_RATIO[k];
         let trail = VIE_TRAIL[k].max(ratio);
         let blink = if ratio > 0.0 && ratio <= 0.2 { 0.8 + 0.2 * ((VIE_T[k] as f32) * 0.25).sin() } else { 1.0 };
-        if let Some(p) = bar.find_pane_by_name_recursive("hpbar_frame") {
-            p.size_x = w + 2.0 * b;
-            p.size_y = h + 2.0 * b;
-            p.set_visible(b > 0.0);
-            pic_color(p, pal[3], false, 1.0);
-        }
-        if let Some(p) = bar.find_pane_by_name_recursive("hpbar_back") {
-            p.size_x = w;
-            p.size_y = h;
-            pic_color(p, pal[2], c.vie_relief, 1.0);
-        }
-        if let Some(p) = bar.find_pane_by_name_recursive("hpbar_dmg") {
-            p.pos_x = ax;
-            p.size_x = w * trail;
-            p.size_y = h;
-            p.set_visible(trail > ratio);
-            pic_color(p, pal[1], c.vie_relief, 1.0);
-        }
-        if let Some(p) = bar.find_pane_by_name_recursive("hpbar_fill") {
-            p.pos_x = ax;
-            p.size_x = w * ratio;
-            p.size_y = h;
-            p.set_visible(ratio > 0.0);
-            pic_color(p, pal[0], c.vie_relief, blink);
+        // bout intérieur : milieu du biseau à w/2, point le plus avancé (en bas) à w/2 + s·h/2
+        let xc = w / 2.0 + s * h / 2.0;
+        let cap = if s > 0.0 { s * h / CUT_RUN } else { 0.0 };
+        let hf = h + 2.0 * b;
+        let xcf = w / 2.0 + s * h / 2.0 + b * (1.0 + s * s).sqrt() + s * b;
+        let capf = if s > 0.0 { s * hf / CUT_RUN } else { 0.0 };
+        vie_layer(bar, "fr", -w / 2.0 - b, if b > 0.0 { xcf } else { -w / 2.0 }, hf, capf, m, pal[3], c.vie_relief, 1.0);
+        vie_layer(bar, "bk", -w / 2.0, xc, h, cap, m, pal[2], c.vie_relief, 1.0);
+        let xa_t = -w / 2.0 + (1.0 - trail) * w;
+        let xa_f = -w / 2.0 + (1.0 - ratio) * w;
+        vie_layer(bar, "dm", if trail > ratio { xa_t } else { xc }, xc, h, cap, m, pal[1], c.vie_relief, 1.0);
+        vie_layer(bar, "fl", if ratio > 0.0 { xa_f } else { xc }, xc, h, cap, m, pal[0], c.vie_relief, blink);
+        // nom du perso dans la jauge, du côté du portrait
+        if nom {
+            if let Some(t) = name_pane {
+                if !NAME_MOVED[k] {
+                    NAME_BASE[k] = [t.pos_x, t.pos_y];
+                    NAME_MOVED[k] = true;
+                }
+                let outer = bar.pos_x - m * w / 2.0;
+                let pad = 10.0;
+                let ox = t.base_position & 3;
+                let oy = (t.base_position >> 2) & 3;
+                let (sw, sh) = (t.size_x, t.size_y);
+                let left = if m > 0.0 { outer + pad } else { outer - pad - sw };
+                t.pos_x = match ox { 1 => left, 2 => left + sw, _ => left + sw / 2.0 };
+                t.pos_y = match oy { 1 => bar.pos_y + sh / 2.0, 2 => bar.pos_y - sh / 2.0, _ => bar.pos_y };
+            }
+            for nb in ["name_bg", "name_bg_line"] {
+                if let Some(p) = panel.find_pane_by_name_recursive(nb) { p.set_visible(false); }
+            }
+        } else if NAME_MOVED[k] {
+            if let Some(t) = name_pane {
+                t.pos_x = NAME_BASE[k][0];
+                t.pos_y = NAME_BASE[k][1];
+            }
+            for nb in ["name_bg", "name_bg_line"] {
+                if let Some(p) = panel.find_pane_by_name_recursive(nb) { p.set_visible(true); }
+            }
+            NAME_MOVED[k] = false;
         }
     }
 }
+
+/// sens de chaque jauge (1 = biseau à droite, -1 = à gauche), lu une fois dans le layout
+static mut VIE_M: [f32; 8] = [0.0; 8];
 
 /// dessin d'un layout (nn::ui2d::Layout::Draw, même fonction que le Training Modpack)
 #[skyline::hook(offset = 0x4b620)]
