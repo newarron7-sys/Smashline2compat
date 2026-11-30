@@ -112,13 +112,23 @@ struct Cfg {
     effets: bool,
     /// jauge de vie en mode Endurance (sous les stocks)
     vie: bool,
-    vie_y: f32,
+    /// décalage de la jauge (unités du HUD, 1920 de large) par rapport à sa place dans le layout
+    vie_dx: f32,
+    vie_dy: f32,
+    /// longueur et épaisseur (unités du HUD) ; contour noir
     vie_w: f32,
     vie_h: f32,
-    vie_x1: f32,
-    vie_x2: f32,
     vie_bord: f32,
     vie_retard: i32,
+    /// modèle de couleurs (1 = Dragon Ball FighterZ, 2 = Street Fighter, 3 = vert -> rouge, 4 = Guilty Gear Strive)
+    vie_style: i32,
+    /// couleurs choisies (RRGGBB) ; -1 = celles du modèle
+    vie_couleur: i32,
+    vie_couleur_degats: i32,
+    vie_couleur_fond: i32,
+    vie_couleur_contour: i32,
+    /// 1 = léger dégradé (haut plus clair)
+    vie_relief: bool,
     /// Endurance : à chaque stock (pas seulement la dernière), le perso à 0 PV est éjecté au ralenti, reste, puis disparaît
     ko: bool,
     ko_duree: i32,
@@ -126,7 +136,7 @@ struct Cfg {
     ko_ralenti_force: i32,
 }
 
-const DEFAULT: Cfg = Cfg { enabled: true, x: 0.04, y: 0.40, size: 0.13, side: 0, z: 1.0, quad: 6.5, min_hits: 2, linger: 60, grace: 20, grace_cpu: -1, spacing: 1.0, cpu: true, debug: false, test: false, aspect: 3.5, counter: true, counter_x: 0.10, counter_y: 0.275, counter_size: 0.11, counter_sound: true, counter_test: false, counter_duree: 92, break_hits: 15, danger_hits: 30, danger_spike: true, parry_quake: true, cutin_hits: 25, effets: true, contre: true, contre_zoom: true, parry_paralysie: 1, parry_paralysie_degats: 4.0, parry_crumple: true, parry_danger: true, parry_renvoi: true, parry_focus: true, focus_size: 0.07, focus_y: 0.275, focus_duree: 60, focus_zoom: 1.5, focus_gel: 20, focus_sombre: 0.5, focus_traits: true, parry_zoom: 1.3, parry_zoom_duree: 14, danger_size: 0.13, danger_y: 0.47, stun_hits: 15, adv_size: 0.05, adv_dy: 0.085, adv_duree: 0, vie: true, vie_y: 0.232, vie_w: 0.20, vie_h: 0.018, vie_x1: 0.175, vie_x2: 0.808, vie_bord: 0.004, vie_retard: 40, ko: true, ko_duree: 180, ko_ralenti: 60, ko_ralenti_force: 2 };
+const DEFAULT: Cfg = Cfg { enabled: true, x: 0.04, y: 0.40, size: 0.13, side: 0, z: 1.0, quad: 6.5, min_hits: 2, linger: 60, grace: 20, grace_cpu: -1, spacing: 1.0, cpu: true, debug: false, test: false, aspect: 3.5, counter: true, counter_x: 0.10, counter_y: 0.275, counter_size: 0.11, counter_sound: true, counter_test: false, counter_duree: 92, break_hits: 15, danger_hits: 30, danger_spike: true, parry_quake: true, cutin_hits: 25, effets: true, contre: true, contre_zoom: true, parry_paralysie: 1, parry_paralysie_degats: 4.0, parry_crumple: true, parry_danger: true, parry_renvoi: true, parry_focus: true, focus_size: 0.07, focus_y: 0.275, focus_duree: 60, focus_zoom: 1.5, focus_gel: 20, focus_sombre: 0.5, focus_traits: true, parry_zoom: 1.3, parry_zoom_duree: 14, danger_size: 0.13, danger_y: 0.47, stun_hits: 15, adv_size: 0.05, adv_dy: 0.085, adv_duree: 0, vie: true, vie_dx: 0.0, vie_dy: 0.0, vie_w: 400.0, vie_h: 14.0, vie_bord: 3.0, vie_retard: 40, vie_style: 1, vie_couleur: -1, vie_couleur_degats: -1, vie_couleur_fond: -1, vie_couleur_contour: -1, vie_relief: true, ko: true, ko_duree: 180, ko_ralenti: 60, ko_ralenti_force: 2 };
 static mut CFG: Cfg = DEFAULT;
 static mut CFG_RELOADED: bool = false;
 static mut ONLY: Vec<String> = Vec::new();
@@ -196,9 +206,12 @@ parry_zoom = 1.3\nparry_zoom_duree = 14\n\
 # advantage_hits : à ces nombres de coups (liste possible, ex. 15, 25), « ADVANTAGE!! » (italique, violet) sous le COUNTER (0 = jamais) · adv_size : taille · adv_dy : écart sous le COUNTER\n\
 advantage_hits = 15\nadv_size = 0.05\nadv_dy = 0.085\n# adv_duree : temps d'affichage d'ADVANTAGE!! en images (60 = 1 s ; 0 = comme le COUNTER)\nadv_duree = 0\n\
 # --- JAUGE DE VIE (mode Endurance seulement) ---\n\
-# vie : 1 = activée · vie_x1 / vie_x2 : centre de la jauge du joueur de gauche / de droite (0 = bord gauche, 1 = bord droit)\n\
-# vie_y : hauteur (0 = haut, 1 = bas) · vie_w : longueur · vie_h : épaisseur · vie_bord : contour noir · vie_retard : images avant que la partie blanche (dégâts reçus) se vide\n\
-vie = 1\nvie_x1 = 0.175\nvie_x2 = 0.808\nvie_y = 0.232\nvie_w = 0.20\nvie_h = 0.018\nvie_bord = 0.004\nvie_retard = 40\n\
+# La jauge est dans le layout du HUD (fixe à l'écran) ; tout son aspect se règle ici, sans retoucher le layout.\n\
+# vie : 1 = activée · vie_style : 1 = Dragon Ball FighterZ, 2 = Street Fighter, 3 = vert -> rouge, 4 = Guilty Gear Strive\n\
+# vie_couleur / vie_couleur_degats / vie_couleur_fond / vie_couleur_contour : couleur en RRGGBB (ex. FFD214) ; vide = celle du modèle\n\
+# vie_w : longueur · vie_h : épaisseur · vie_bord : contour · vie_dx / vie_dy : décalage (unités du HUD : l'écran fait 1920 x 1080 ; vie_dy positif = plus haut)\n\
+# vie_relief : 1 = léger dégradé · vie_retard : images avant que la partie « dégâts » se vide\n\
+vie = 1\nvie_style = 1\nvie_couleur =\nvie_couleur_degats =\nvie_couleur_fond =\nvie_couleur_contour =\nvie_w = 400\nvie_h = 14\nvie_bord = 3\nvie_dx = 0\nvie_dy = 0\nvie_relief = 1\nvie_retard = 40\n\
 # --- KO EN ENDURANCE (toutes les stocks) ---\n\
 # ko : 1 = à 0 PV, même s'il reste des stocks, le perso est éjecté au ralenti, reste sur le terrain puis disparaît\n\
 # ko_duree : images entre le KO et la disparition (60 = 1 s) · ko_ralenti : durée du ralenti (0 = pas de ralenti) · ko_ralenti_force : 2 = 2 fois plus lent\n\
@@ -222,6 +235,18 @@ unsafe fn load_cfg() {
                 let (k, v) = (k.trim(), v.trim());
                 if k == "son" {
                     SE_NAME = v.to_string();
+                    continue;
+                }
+                if k.starts_with("vie_couleur") {
+                    let hex = v.trim_start_matches('#');
+                    let val = if hex.is_empty() { -1 } else { i32::from_str_radix(hex, 16).unwrap_or(-1) };
+                    match k {
+                        "vie_couleur" => c.vie_couleur = val,
+                        "vie_couleur_degats" => c.vie_couleur_degats = val,
+                        "vie_couleur_fond" => c.vie_couleur_fond = val,
+                        "vie_couleur_contour" => c.vie_couleur_contour = val,
+                        _ => {}
+                    }
                     continue;
                 }
                 if k == "danger_hits" {
@@ -311,12 +336,13 @@ unsafe fn load_cfg() {
                     "adv_duree" => c.adv_duree = (f as i32).max(0),
                     "effets" => c.effets = f != 0.0,
                     "vie" => c.vie = f != 0.0,
-                    "vie_y" => c.vie_y = f,
-                    "vie_w" if f > 0.0 => c.vie_w = f,
-                    "vie_h" if f > 0.0 => c.vie_h = f,
-                    "vie_x1" => c.vie_x1 = f,
-                    "vie_x2" => c.vie_x2 = f,
+                    "vie_dx" => c.vie_dx = f,
+                    "vie_dy" => c.vie_dy = f,
+                    "vie_w" if f >= 10.0 => c.vie_w = f,
+                    "vie_h" if f >= 1.0 => c.vie_h = f,
                     "vie_bord" => c.vie_bord = f.max(0.0),
+                    "vie_style" => c.vie_style = (f as i32).clamp(1, 4),
+                    "vie_relief" => c.vie_relief = f != 0.0,
                     "vie_retard" => c.vie_retard = (f as i32).max(0),
                     "ko" => c.ko = f != 0.0,
                     "ko_duree" => c.ko_duree = (f as i32).max(1),
@@ -795,13 +821,16 @@ unsafe fn draw_at(boma: *mut BattleObjectModuleAccessor, s: &mut Combo, c: &Cfg,
 
 // ------------------------------------------------------------------ jauge de vie (mode Endurance)
 
-/// effet « rectangle blanc » (l'ancien SYS_COMBO_SSBM_OK de M&L Combo FX, que le plugin M&L n'utilise pas),
-/// teinté avec set_rgb : contour, fond, partie blanche (dégâts récents) et vie restante
+/// ancienne jauge en effets : on tue les effets restants
 const VIE_FX: &str = "sys_combo_ssbm_ok";
 static mut VIE_H: [[u32; 4]; 8] = [[NONE; 4]; 8];
 static mut VIE_TRAIL: [f32; 8] = [1.0; 8];
 static mut VIE_WAIT: [i32; 8] = [0; 8];
 static mut VIE_LOG: [bool; 8] = [false; 8];
+/// état lu par le dessin du HUD : vie (0..1), partie « dégâts », et durée de validité (images de dessin)
+static mut VIE_RATIO: [f32; 8] = [1.0; 8];
+static mut VIE_TTL: [i32; 8] = [0; 8];
+static mut VIE_T: [u32; 8] = [0; 8];
 
 unsafe fn vie_kill(boma: *mut BattleObjectModuleAccessor, me: usize) {
     for h in VIE_H[me].iter_mut() {
@@ -809,32 +838,21 @@ unsafe fn vie_kill(boma: *mut BattleObjectModuleAccessor, me: usize) {
     }
 }
 
-/// rectangle : coin gauche (x0), centre vertical (cy), largeur w et hauteur hh en part de l'écran
-unsafe fn vie_rect(boma: *mut BattleObjectModuleAccessor, h: &mut u32, cam: [f32; 4], c: &Cfg, x0: f32, cy: f32, w: f32, hh: f32, dz: f32, rgb: (f32, f32, f32), alpha: f32) {
-    if w <= 0.0005 {
-        kill(boma, h);
+unsafe fn vie_frame(boma: *mut BattleObjectModuleAccessor, me: usize) {
+    if me >= 8 {
         return;
     }
-    let (cam_w, cam_h) = (cam[1] - cam[0], cam[2] - cam[3]);
-    let mut cz = *c;
-    cz.z = c.z + dz;
-    place(boma, h, VIE_FX, cam, &cz, x0 + 0.5 * w, cy, w * cam_w, hh * cam_h, alpha);
-    if *h != NONE {
-        EffectModule::set_rgb(boma, *h, rgb.0, rgb.1, rgb.2);
-    }
-}
-
-unsafe fn vie_frame(boma: *mut BattleObjectModuleAccessor, me: usize) {
+    vie_kill(boma, me);
     let c = CFG;
     let mgr = FIGHTER_MANAGER;
     if !c.vie || mgr.is_null() || !FighterUtil::is_hp_mode(boma) {
-        vie_kill(boma, me);
+        VIE_TTL[me] = 0;
         VIE_TRAIL[me] = 1.0;
         return;
     }
     let info = FighterManager::get_fighter_information(mgr, FighterEntryID(me as i32));
     if info.is_null() {
-        vie_kill(boma, me);
+        VIE_TTL[me] = 0;
         return;
     }
     let max = FighterInformation::hit_point_max(info, false);
@@ -847,7 +865,7 @@ unsafe fn vie_frame(boma: *mut BattleObjectModuleAccessor, me: usize) {
         VIE_LOG[me] = true;
         log(&format!("jauge de vie : joueur {} PV {:.1}/{:.1}", me + 1, hp, max));
     }
-    // partie blanche : reste un moment puis rattrape la vie restante
+    // partie « dégâts » : reste un moment puis rattrape la vie restante
     let t = &mut VIE_TRAIL[me];
     if ratio >= *t {
         *t = ratio;
@@ -858,40 +876,125 @@ unsafe fn vie_frame(boma: *mut BattleObjectModuleAccessor, me: usize) {
             *t = (*t - 0.012).max(ratio);
         }
     }
-    let trail = *t;
-    let v: float32x4_t = get_camera_range();
-    let cam: [f32; 4] = core::mem::transmute(v);
-    if !(cam[1] - cam[0] > 1.0 && cam[2] - cam[3] > 1.0) {
-        return;
-    }
-    // place : 2 joueurs = positions réglées (gauche / droite) ; sinon réparties sur la largeur
-    let n = FighterManager::entry_count(mgr).max(1) as usize;
-    let slot = me.min(n - 1);
-    let cx = if n <= 2 { if slot == 0 { c.vie_x1 } else { c.vie_x2 } } else { (slot as f32 + 0.5) / n as f32 };
-    let right = if n <= 2 { slot == 1 } else { cx > 0.5 };
-    let (w, hh, cy) = (c.vie_w, c.vie_h, c.vie_y);
-    let x0 = cx - 0.5 * w;
-    // contour noir
-    let aspect = (cam[1] - cam[0]) / (cam[2] - cam[3]);
-    let bx = c.vie_bord / aspect;
-    let [ref mut h0, ref mut h1, ref mut h2, ref mut h3] = VIE_H[me];
-    vie_rect(boma, h0, cam, &c, x0 - bx, cy, w + 2.0 * bx, hh + 2.0 * c.vie_bord, 0.00, (0.0, 0.0, 0.0), 1.0);
-    // fond sombre
-    vie_rect(boma, h1, cam, &c, x0, cy, w, hh, 0.02, (0.10, 0.06, 0.08), 1.0);
-    // façon Dragon Ball FighterZ : vie jaune, dégâts récents en rouge ; la jauge se vide du côté du portrait (bord extérieur)
-    let mut col = (1.00, 0.82, 0.08);
-    if ratio <= 0.2 && ratio > 0.0 {
-        // clignote quand il reste peu de vie
-        let k = 0.8 + 0.2 * ((ST[me].tick as f32) * 0.25).sin();
-        col = (col.0 * k, col.1 * k, col.2 * k);
-    }
-    let tw = w * trail;
-    let fw = w * ratio;
-    let (tx, fx) = if right { (x0, x0) } else { (x0 + w - tw, x0 + w - fw) };
-    vie_rect(boma, h2, cam, &c, tx, cy, tw, hh, 0.04, (0.95, 0.10, 0.08), 1.0);
-    vie_rect(boma, h3, cam, &c, fx, cy, fw, hh, 0.06, col, 1.0);
+    VIE_RATIO[me] = ratio;
+    VIE_T[me] = VIE_T[me].wrapping_add(1);
+    VIE_TTL[me] = 20;
 }
 
+fn rgb_of(v: i32, def: (u8, u8, u8)) -> (u8, u8, u8) {
+    if v < 0 { def } else { (((v >> 16) & 0xff) as u8, ((v >> 8) & 0xff) as u8, (v & 0xff) as u8) }
+}
+
+/// couleurs du modèle : (vie, dégâts, fond, contour)
+fn vie_palette(c: &Cfg) -> [(u8, u8, u8); 4] {
+    let p = match c.vie_style {
+        2 => [(0xf8, 0xc8, 0x10), (0xe0, 0x20, 0x20), (0x20, 0x20, 0x28), (0x00, 0x00, 0x00)],
+        3 => [(0x38, 0xe0, 0x48), (0xff, 0xff, 0xff), (0x18, 0x18, 0x18), (0x00, 0x00, 0x00)],
+        4 => [(0xff, 0xd8, 0x30), (0xff, 0x50, 0x10), (0x30, 0x0c, 0x10), (0x10, 0x00, 0x00)],
+        _ => [(0xff, 0xd2, 0x14), (0xf2, 0x1a, 0x14), (0x1a, 0x0f, 0x14), (0x00, 0x00, 0x00)],
+    };
+    [rgb_of(c.vie_couleur, p[0]), rgb_of(c.vie_couleur_degats, p[1]), rgb_of(c.vie_couleur_fond, p[2]), rgb_of(c.vie_couleur_contour, p[3])]
+}
+
+unsafe fn pic_color(pane: &mut skyline::nn::ui2d::Pane, rgb: (u8, u8, u8), relief: bool, k: f32) {
+    let pic = pane.as_picture();
+    let sc = |v: u8, m: f32| ((v as f32 * m).clamp(0.0, 255.0)) as u8;
+    let top = if relief { [sc(rgb.0, 1.18 * k), sc(rgb.1, 1.18 * k), sc(rgb.2, 1.18 * k), 255] } else { [sc(rgb.0, k), sc(rgb.1, k), sc(rgb.2, k), 255] };
+    let bot = if relief { [sc(rgb.0, 0.72 * k), sc(rgb.1, 0.72 * k), sc(rgb.2, 0.72 * k), 255] } else { top };
+    // ordre des sommets : haut gauche, haut droite, bas gauche, bas droite
+    pic.vertex_colors = [top, top, bot, bot];
+}
+
+/// position d'origine de la jauge dans le layout (pour le décalage vie_dx / vie_dy)
+static mut VIE_BASE: [[f32; 2]; 8] = [[f32::NAN; 2]; 8];
+
+unsafe fn vie_draw_hud(root: &skyline::nn::ui2d::Pane) {
+    use smash::ui2d::SmashPane;
+    let c = CFG;
+    let pal = vie_palette(&c);
+    for k in 0..4usize {
+        let pname = format!("p{}", k + 1);
+        let Some(panel) = root.find_pane_by_name_recursive(&pname) else { continue };
+        let Some(bar) = panel.find_pane_by_name_recursive("hpbar") else { continue };
+        let show = c.vie && VIE_TTL[k] > 0;
+        if VIE_TTL[k] > 0 {
+            VIE_TTL[k] -= 1;
+        }
+        if !show {
+            bar.set_visible(false);
+            continue;
+        }
+        if VIE_BASE[k][0].is_nan() {
+            VIE_BASE[k] = [bar.pos_x, bar.pos_y];
+        }
+        bar.pos_x = VIE_BASE[k][0] + c.vie_dx;
+        bar.pos_y = VIE_BASE[k][1] + c.vie_dy;
+        bar.set_visible(true);
+        let (w, h, b) = (c.vie_w, c.vie_h, c.vie_bord);
+        // la jauge se vide du côté du portrait : la pièce « fill » est ancrée sur le bord intérieur
+        let right_anchor = bar.find_pane_by_name_recursive("hpbar_fill").map(|p| p.pos_x > 0.0).unwrap_or(true);
+        let ax = if right_anchor { w / 2.0 } else { -w / 2.0 };
+        let ratio = VIE_RATIO[k];
+        let trail = VIE_TRAIL[k].max(ratio);
+        let blink = if ratio > 0.0 && ratio <= 0.2 { 0.8 + 0.2 * ((VIE_T[k] as f32) * 0.25).sin() } else { 1.0 };
+        if let Some(p) = bar.find_pane_by_name_recursive("hpbar_frame") {
+            p.size_x = w + 2.0 * b;
+            p.size_y = h + 2.0 * b;
+            p.set_visible(b > 0.0);
+            pic_color(p, pal[3], false, 1.0);
+        }
+        if let Some(p) = bar.find_pane_by_name_recursive("hpbar_back") {
+            p.size_x = w;
+            p.size_y = h;
+            pic_color(p, pal[2], c.vie_relief, 1.0);
+        }
+        if let Some(p) = bar.find_pane_by_name_recursive("hpbar_dmg") {
+            p.pos_x = ax;
+            p.size_x = w * trail;
+            p.size_y = h;
+            p.set_visible(trail > ratio);
+            pic_color(p, pal[1], c.vie_relief, 1.0);
+        }
+        if let Some(p) = bar.find_pane_by_name_recursive("hpbar_fill") {
+            p.pos_x = ax;
+            p.size_x = w * ratio;
+            p.size_y = h;
+            p.set_visible(ratio > 0.0);
+            pic_color(p, pal[0], c.vie_relief, blink);
+        }
+    }
+}
+
+/// dessin d'un layout (nn::ui2d::Layout::Draw, même fonction que le Training Modpack)
+#[skyline::hook(offset = 0x4b620)]
+unsafe fn layout_draw_hook(layout: *mut skyline::nn::ui2d::Layout, draw_info: u64, cmd_buffer: u64) {
+    if !layout.is_null() && !(*layout).root_pane.is_null() && !(*layout).layout_name.is_null() {
+        let name = std::ffi::CStr::from_ptr((*layout).layout_name);
+        if name.to_bytes() == b"info_melee" {
+            vie_draw_hud(&*(*layout).root_pane);
+        }
+    }
+    call_original!(layout, draw_info, cmd_buffer);
+}
+
+/// début de Layout::Draw en 13.0.4 (aiguille du Training Modpack)
+const DRAW_NEEDLE: [u8; 32] = [
+    0x08, 0x0c, 0x40, 0xf9, 0xc8, 0x03, 0x00, 0xb4, 0xff, 0x83, 0x01, 0xd1, 0xf5, 0x1b, 0x00, 0xf9,
+    0xf4, 0x4f, 0x04, 0xa9, 0xfd, 0x7b, 0x05, 0xa9, 0xfd, 0x43, 0x01, 0x91, 0xf4, 0x03, 0x00, 0xaa,
+];
+
+unsafe fn install_layout_hook() {
+    let text = skyline::hooks::getRegionAddress(skyline::hooks::Region::Text) as *const u8;
+    let at = std::slice::from_raw_parts(text.add(0x4b620), 32);
+    let first = u32::from_le_bytes([at[0], at[1], at[2], at[3]]);
+    // soit la fonction d'origine, soit déjà détournée par un autre plugin (branchement « b »)
+    if at == DRAW_NEEDLE || (first & 0xfc00_0000) == 0x1400_0000 {
+        skyline::install_hook!(layout_draw_hook);
+        log("jauge de vie : dessin du HUD détourné (0x4b620)");
+    } else {
+        log("jauge de vie : Layout::Draw introuvable, jauge désactivée");
+    }
+}
 
 // ------------------------------------------------------------------ KO en Endurance à chaque stock
 
@@ -1819,5 +1922,6 @@ pub fn main() {
     }
     skyline::install_hooks!(notify_log_event_collision_hit, hit_absolute_hook, hit_absolute_joint_hook, set_shield_type_hook);
     skyline::nro::add_hook(nro_hook).ok();
+    unsafe { install_layout_hook(); }
     Agent::new("fighter").on_line(Main, fighter_frame).install();
 }
