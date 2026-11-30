@@ -140,7 +140,7 @@ struct Cfg {
     ko_ralenti_force: i32,
 }
 
-const DEFAULT: Cfg = Cfg { enabled: true, x: 0.04, y: 0.40, size: 0.13, side: 0, z: 1.0, quad: 6.5, min_hits: 2, linger: 60, grace: 20, grace_cpu: -1, spacing: 1.0, cpu: true, debug: false, test: false, aspect: 3.5, counter: true, counter_x: 0.10, counter_y: 0.275, counter_size: 0.11, counter_sound: true, counter_test: false, counter_duree: 92, break_hits: 15, danger_hits: 30, danger_spike: true, parry_quake: true, cutin_hits: 25, effets: true, contre: true, contre_zoom: true, parry_paralysie: 1, parry_paralysie_degats: 4.0, parry_crumple: true, parry_danger: true, parry_renvoi: true, parry_focus: true, focus_size: 0.07, focus_y: 0.275, focus_duree: 60, focus_zoom: 1.5, focus_gel: 20, focus_sombre: 0.5, focus_traits: true, parry_zoom: 1.3, parry_zoom_duree: 14, danger_size: 0.13, danger_y: 0.47, stun_hits: 15, adv_size: 0.05, adv_dy: 0.085, adv_duree: 0, vie: true, vie_dx: 0.0, vie_dy: 0.0, vie_w: 400.0, vie_h: -1.0, vie_bord: -1.0, vie_retard: 40, vie_style: 4, vie_couleur: -1, vie_couleur_degats: -1, vie_couleur_fond: -1, vie_couleur_contour: -1, vie_relief: true, vie_pente: -1.0, vie_nom: -1, ko: true, ko_duree: 180, ko_ralenti: 60, ko_ralenti_force: 2 };
+const DEFAULT: Cfg = Cfg { enabled: true, x: 0.04, y: 0.40, size: 0.13, side: 0, z: 1.0, quad: 6.5, min_hits: 2, linger: 60, grace: 20, grace_cpu: -1, spacing: 1.0, cpu: true, debug: false, test: false, aspect: 3.5, counter: true, counter_x: 0.10, counter_y: 0.275, counter_size: 0.11, counter_sound: true, counter_test: false, counter_duree: 92, break_hits: 15, danger_hits: 30, danger_spike: true, parry_quake: true, cutin_hits: 25, effets: true, contre: true, contre_zoom: true, parry_paralysie: 1, parry_paralysie_degats: 4.0, parry_crumple: true, parry_danger: true, parry_renvoi: true, parry_focus: true, focus_size: 0.07, focus_y: 0.275, focus_duree: 60, focus_zoom: 1.5, focus_gel: 20, focus_sombre: 0.5, focus_traits: true, parry_zoom: 1.3, parry_zoom_duree: 14, danger_size: 0.13, danger_y: 0.47, stun_hits: 15, adv_size: 0.05, adv_dy: 0.085, adv_duree: 0, vie: true, vie_dx: 0.0, vie_dy: 0.0, vie_w: 400.0, vie_h: -1.0, vie_bord: -1.0, vie_retard: 40, vie_style: 5, vie_couleur: -1, vie_couleur_degats: -1, vie_couleur_fond: -1, vie_couleur_contour: -1, vie_relief: true, vie_pente: -1.0, vie_nom: -1, ko: true, ko_duree: 180, ko_ralenti: 60, ko_ralenti_force: 2 };
 static mut CFG: Cfg = DEFAULT;
 static mut CFG_RELOADED: bool = false;
 static mut ONLY: Vec<String> = Vec::new();
@@ -211,12 +211,12 @@ parry_zoom = 1.3\nparry_zoom_duree = 14\n\
 advantage_hits = 15\nadv_size = 0.05\nadv_dy = 0.085\n# adv_duree : temps d'affichage d'ADVANTAGE!! en images (60 = 1 s ; 0 = comme le COUNTER)\nadv_duree = 0\n\
 # --- JAUGE DE VIE (mode Endurance seulement) ---\n\
 # La jauge est dans le layout du HUD (fixe à l'écran) ; tout son aspect se règle ici, sans retoucher le layout.\n\
-# vie : 1 = activée · vie_style : 1 = Dragon Ball FighterZ, 2 = Street Fighter, 3 = vert -> rouge, 4 = Guilty Gear Strive (biseau)\n\
+# vie : 1 = activée · vie_style : 1 = Dragon Ball FighterZ, 2 = Street Fighter, 3 = vert -> rouge, 4 = Guilty Gear Strive (biseau), 5 = Jimmles HUD (jauge en pointe, dégradé jaune -> orange)\n\
 # vie_pente : biseau du bout (0 = droit, 1 = 45°) · vie_nom : 1 = nom du perso dans la jauge, 0 ou vide = nom et plaque à leur place\n\
 # vie_couleur / vie_couleur_degats / vie_couleur_fond / vie_couleur_contour : couleur en RRGGBB (ex. FFD214) ; vide = celle du modèle\n\
 # vie_w : longueur · vie_h : épaisseur · vie_bord : contour · vie_dx / vie_dy : décalage (unités du HUD : l'écran fait 1920 x 1080 ; vie_dy positif = plus haut)\n\
 # vie_relief : 1 = léger dégradé · vie_retard : images avant que la partie « dégâts » se vide\n\
-vie = 1\nvie_style = 4\nvie_pente =\nvie_nom =\nvie_couleur =\nvie_couleur_degats =\nvie_couleur_fond =\nvie_couleur_contour =\nvie_w = 400\nvie_h =\nvie_bord =\nvie_dx = 0\nvie_dy = 0\nvie_relief = 1\nvie_retard = 40\n\
+vie = 1\nvie_style = 5\nvie_pente =\nvie_nom =\nvie_couleur =\nvie_couleur_degats =\nvie_couleur_fond =\nvie_couleur_contour =\nvie_w = 400\nvie_h =\nvie_bord =\nvie_dx = 0\nvie_dy = 0\nvie_relief = 1\nvie_retard = 40\n\
 # --- KO EN ENDURANCE (toutes les stocks) ---\n\
 # ko : 1 = à 0 PV, même s'il reste des stocks, le perso est éjecté au ralenti, reste sur le terrain puis disparaît\n\
 # ko_duree : images entre le KO et la disparition (60 = 1 s) · ko_ralenti : durée du ralenti (0 = pas de ralenti) · ko_ralenti_force : 2 = 2 fois plus lent\n\
@@ -348,7 +348,7 @@ unsafe fn load_cfg() {
                     "vie_bord" if f >= 0.0 => c.vie_bord = f,
                     "vie_pente" if f >= 0.0 => c.vie_pente = f.min(3.0),
                     "vie_nom" => c.vie_nom = if f != 0.0 { 1 } else { 0 },
-                    "vie_style" => c.vie_style = (f as i32).clamp(1, 4),
+                    "vie_style" => c.vie_style = (f as i32).clamp(1, 5),
                     "vie_relief" => c.vie_relief = f != 0.0,
                     "vie_retard" => c.vie_retard = (f as i32).max(0),
                     "ko" => c.ko = f != 0.0,
@@ -898,6 +898,7 @@ fn vie_palette(c: &Cfg) -> [(u8, u8, u8); 4] {
         2 => [(0xf8, 0xc8, 0x10), (0xe0, 0x20, 0x20), (0x20, 0x20, 0x28), (0x00, 0x00, 0x00)],
         3 => [(0x38, 0xe0, 0x48), (0xff, 0xff, 0xff), (0x18, 0x18, 0x18), (0x00, 0x00, 0x00)],
         4 => [(0xf2, 0xa0, 0x16), (0xe8, 0x24, 0x1c), (0x05, 0x05, 0x06), (0x8a, 0x8a, 0x8a)],
+        5 => [(0xf6, 0xe4, 0x3c), (0xff, 0xff, 0xff), (0x06, 0x06, 0x07), (0x00, 0x00, 0x00)],
         _ => [(0xff, 0xd2, 0x14), (0xf2, 0x1a, 0x14), (0x1a, 0x0f, 0x14), (0x00, 0x00, 0x00)],
     };
     [rgb_of(c.vie_couleur, p[0]), rgb_of(c.vie_couleur_degats, p[1]), rgb_of(c.vie_couleur_fond, p[2]), rgb_of(c.vie_couleur_contour, p[3])]
@@ -906,8 +907,9 @@ fn vie_palette(c: &Cfg) -> [(u8, u8, u8); 4] {
 /// réglages effectifs (le modèle donne les valeurs non réglées) : (épaisseur, contour, biseau, nom)
 fn vie_dims(c: &Cfg) -> (f32, f32, f32, bool) {
     let strive = c.vie_style == 4;
-    let h = if c.vie_h > 0.0 { c.vie_h } else if strive { 26.0 } else { 14.0 };
-    let b = if c.vie_bord >= 0.0 { c.vie_bord } else if strive { 5.0 } else { 3.0 };
+    let jim = c.vie_style == 5;
+    let h = if c.vie_h > 0.0 { c.vie_h } else if strive { 26.0 } else if jim { 32.0 } else { 14.0 };
+    let b = if c.vie_bord >= 0.0 { c.vie_bord } else if strive { 5.0 } else if jim { 2.0 } else { 3.0 };
     let s = if c.vie_pente >= 0.0 { c.vie_pente } else if strive { 1.0 } else { 0.0 };
     // le nom reste à sa place (avec sa plaque) sauf si vie_nom = 1
     let nom = c.vie_nom == 1;
@@ -1016,9 +1018,23 @@ unsafe fn vie_draw_hud(root: &skyline::nn::ui2d::Pane) {
         }
         let m = VIE_M[k];
         let w = c.vie_w;
+        if c.vie_style == 5 {
+            for l in ["fr", "bk", "dm", "fl"] {
+                for x in ["r", "c"] {
+                    if let Some(p) = bar.find_pane_by_name_recursive(&format!("hb_{}_{}", l, x)) { p.set_visible(false); }
+                }
+            }
+            jim_draw(bar, k, m, w, h, b, &c, &pal);
+        } else {
+            jim_hide(bar, k);
+        }
         let ratio = VIE_RATIO[k];
         let trail = VIE_TRAIL[k].max(ratio);
         let blink = if ratio > 0.0 && ratio <= 0.2 { 0.8 + 0.2 * ((VIE_T[k] as f32) * 0.25).sin() } else { 1.0 };
+        if c.vie_style == 5 {
+            vie_name(panel, bar, k, m, w, nom);
+            continue;
+        }
         // bout intérieur : milieu du biseau à w/2, point le plus avancé (en bas) à w/2 + s·h/2
         let xc = w / 2.0 + s * h / 2.0;
         let cap = if s > 0.0 { s * h / CUT_RUN } else { 0.0 };
@@ -1031,7 +1047,15 @@ unsafe fn vie_draw_hud(root: &skyline::nn::ui2d::Pane) {
         let xa_f = -w / 2.0 + (1.0 - ratio) * w;
         vie_layer(bar, "dm", if trail > ratio { xa_t } else { xc }, xc, h, cap, m, pal[1], c.vie_relief, 1.0);
         vie_layer(bar, "fl", if ratio > 0.0 { xa_f } else { xc }, xc, h, cap, m, pal[0], c.vie_relief, blink);
-        // nom du perso dans la jauge, du côté du portrait
+        vie_name(panel, bar, k, m, w, nom);
+    }
+}
+
+/// nom du perso : dans la jauge (vie_nom = 1) ou à sa place d'origine
+unsafe fn vie_name(panel: &skyline::nn::ui2d::Pane, bar: &skyline::nn::ui2d::Pane, k: usize, m: f32, w: f32, nom: bool) {
+    use smash::ui2d::SmashPane;
+    let name_pane = panel.find_pane_by_name_recursive("set_txt_00");
+    // nom du perso dans la jauge, du côté du portrait
         if nom {
             if let Some(t) = name_pane {
                 if !NAME_MOVED[k] {
@@ -1060,7 +1084,85 @@ unsafe fn vie_draw_hud(root: &skyline::nn::ui2d::Pane) {
             }
             NAME_MOVED[k] = false;
         }
+}
+
+// ------------------------------------------------------------------ jauge « Jimmles HUD » : pointe faite de tranches
+
+const JIM_N: usize = 24;
+/// épaisseur du bout intérieur par rapport au bout extérieur (texture d'origine : 0,38 / 0,92)
+const JIM_FIN: f32 = 0.42;
+
+unsafe fn jim_hide(bar: &mut skyline::nn::ui2d::Pane, k: usize) {
+    use smash::ui2d::SmashPane;
+    if !JIM_SHOWN[k] {
+        return;
     }
+    for l in ["fr", "bk", "dm", "fl"] {
+        for i in 0..JIM_N {
+            if let Some(p) = bar.find_pane_by_name_recursive(&format!("hj_{}_{:02}", l, i)) { p.set_visible(false); }
+        }
+    }
+    JIM_SHOWN[k] = false;
+}
+static mut JIM_SHOWN: [bool; 8] = [false; 8];
+
+fn lerp_rgb(a: (u8, u8, u8), b: (u8, u8, u8), t: f32) -> (f32, f32, f32) {
+    let t = t.clamp(0.0, 1.0);
+    (a.0 as f32 + (b.0 as f32 - a.0 as f32) * t, a.1 as f32 + (b.1 as f32 - a.1 as f32) * t, a.2 as f32 + (b.2 as f32 - a.2 as f32) * t)
+}
+
+/// une couche : tranches de la grille [g0, g1] gardées sur [xa, xb] ; hauteur h(x) (bas aligné) ;
+/// couleur de c0 (bout extérieur) à c1 (bout intérieur)
+unsafe fn jim_layer(bar: &mut skyline::nn::ui2d::Pane, l: &str, g0: f32, g1: f32, xa: f32, xb: f32, yb: f32, hl: f32, hr: f32, c0: (u8, u8, u8), c1: (u8, u8, u8), m: f32, relief: bool, k: f32) {
+    use smash::ui2d::SmashPane;
+    let step = (g1 - g0) / JIM_N as f32;
+    let hx = |x: f32| hl + (hr - hl) * ((x - g0) / (g1 - g0)).clamp(0.0, 1.0);
+    for i in 0..JIM_N {
+        let Some(p) = bar.find_pane_by_name_recursive(&format!("hj_{}_{:02}", l, i)) else { continue };
+        let s0 = (g0 + step * i as f32).max(xa);
+        let s1 = (g0 + step * (i + 1) as f32).min(xb);
+        if s1 - s0 <= 0.05 {
+            p.set_visible(false);
+            continue;
+        }
+        let hm = hx((s0 + s1) / 2.0);
+        // léger chevauchement pour éviter les fentes entre tranches
+        p.size_x = s1 - s0 + 0.6;
+        p.size_y = hm;
+        p.pos_x = m * (s0 + s1) / 2.0;
+        p.pos_y = yb + hm / 2.0;
+        p.set_visible(true);
+        let ca = lerp_rgb(c0, c1, (s0 - g0) / (g1 - g0));
+        let cb = lerp_rgb(c0, c1, (s1 - g0) / (g1 - g0));
+        // côté gauche / droit à l'écran (miroir pour le joueur de droite)
+        let (cl, cr) = if m > 0.0 { (ca, cb) } else { (cb, ca) };
+        let sc = |c: (f32, f32, f32), f: f32| [(c.0 * f * k).clamp(0.0, 255.0) as u8, (c.1 * f * k).clamp(0.0, 255.0) as u8, (c.2 * f * k).clamp(0.0, 255.0) as u8, 255u8];
+        let (ft, fb) = if relief { (1.12, 0.78) } else { (1.0, 1.0) };
+        p.as_picture().vertex_colors = [sc(cl, ft), sc(cr, ft), sc(cl, fb), sc(cr, fb)];
+    }
+}
+
+unsafe fn jim_draw(bar: &mut skyline::nn::ui2d::Pane, k: usize, m: f32, w: f32, h: f32, b: f32, c: &Cfg, pal: &[(u8, u8, u8); 4]) {
+    JIM_SHOWN[k] = true;
+    let ratio = VIE_RATIO[k];
+    let trail = VIE_TRAIL[k].max(ratio);
+    let blink = if ratio > 0.0 && ratio <= 0.2 { 0.8 + 0.2 * ((VIE_T[k] as f32) * 0.25).sin() } else { 1.0 };
+    let (hl, hr) = (h, h * JIM_FIN);
+    let yb = -hl / 2.0;
+    let (x0, x1) = (-w / 2.0, w / 2.0);
+    // dégradé de la vie : jaune (côté portrait) -> orange ; une couleur choisie = couleur unie
+    let (f0, f1) = if c.vie_couleur >= 0 { (pal[0], pal[0]) } else { ((0xf6, 0xe4, 0x3c), (0xee, 0x8a, 0x4a)) };
+    if b > 0.0 {
+        jim_layer(bar, "fr", x0 - b, x1 + b, x0 - b, x1 + b, yb - b, hl + 2.0 * b, hr + 2.0 * b, pal[3], pal[3], m, false, 1.0);
+    } else {
+        jim_layer(bar, "fr", x0, x1, x1, x1, yb, hl, hr, pal[3], pal[3], m, false, 1.0);
+    }
+    jim_layer(bar, "bk", x0, x1, x0, x1, yb, hl, hr, pal[2], pal[2], m, c.vie_relief, 1.0);
+    let xa_t = if trail > ratio { x0 + (1.0 - trail) * w } else { x1 };
+    let xb_t = x0 + (1.0 - ratio) * w + 0.6;
+    jim_layer(bar, "dm", x0, x1, xa_t, xb_t.min(x1), yb, hl, hr, pal[1], pal[1], m, false, 1.0);
+    let xa_f = if ratio > 0.0 { x0 + (1.0 - ratio) * w } else { x1 };
+    jim_layer(bar, "fl", x0, x1, xa_f, x1, yb, hl, hr, f0, f1, m, c.vie_relief, blink);
 }
 
 /// sens de chaque jauge (1 = biseau à droite, -1 = à gauche), lu une fois dans le layout
