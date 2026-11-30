@@ -839,7 +839,10 @@ unsafe fn vie_frame(boma: *mut BattleObjectModuleAccessor, me: usize) {
     }
     let max = FighterInformation::hit_point_max(info, false);
     let hp = FighterInformation::hit_point(info);
-    let ratio = if max > 0.0 { (hp / max).clamp(0.0, 1.0) } else { 0.0 };
+    let mut ratio = if max > 0.0 { (hp / max).clamp(0.0, 1.0) } else { 0.0 };
+    if ratio < 0.004 {
+        ratio = 0.0;
+    }
     if !VIE_LOG[me] {
         VIE_LOG[me] = true;
         log(&format!("jauge de vie : joueur {} PV {:.1}/{:.1}", me + 1, hp, max));
@@ -898,6 +901,8 @@ static mut KO_ZERO: [i32; 8] = [-1; 8];
 static mut KO_T: [i32; 8] = [-1; 8];
 /// laisse passer la vraie mort (fin du délai)
 static mut KO_ALLOW: [bool; 8] = [false; 8];
+/// commandes coupées par le KO retardé (à rendre à la réapparition)
+static mut KO_OFF: [bool; 8] = [false; 8];
 
 unsafe fn hp_of(me: usize) -> Option<f32> {
     let mgr = FIGHTER_MANAGER;
@@ -931,6 +936,8 @@ unsafe fn status_pre_dead_hook(fighter: &mut L2CFighterCommon) -> L2CValue {
             if KO_T[me] >= 0 || fresh {
                 if KO_T[me] < 0 {
                     KO_T[me] = 0;
+                    // plus aucune commande (ni bouger, ni sauter, ni attaquer) jusqu'à la disparition
+                    ControlModule::set_off(boma, true);
                     if c.ko_ralenti > 0 {
                         SlowModule::set_whole(boma, c.ko_ralenti_force as u8, c.ko_ralenti);
                     }
@@ -956,6 +963,10 @@ unsafe fn ko_frame(boma: *mut BattleObjectModuleAccessor, me: usize) {
     }
     let status = StatusModule::status_kind(boma);
     if status == *FIGHTER_STATUS_KIND_REBIRTH || status == *FIGHTER_STATUS_KIND_ENTRY || !sv_information::is_ready_go() {
+        if KO_T[me] >= 0 || KO_OFF[me] {
+            ControlModule::set_off(boma, false);
+            KO_OFF[me] = false;
+        }
         KO_T[me] = -1;
         KO_ALLOW[me] = false;
     }
@@ -971,6 +982,8 @@ unsafe fn ko_frame(boma: *mut BattleObjectModuleAccessor, me: usize) {
     if status == *FIGHTER_STATUS_KIND_DEAD {
         return;
     }
+    KO_OFF[me] = true;
+    ControlModule::set_off(boma, true);
     KO_T[me] += 1;
     if KO_T[me] >= CFG.ko_duree {
         KO_ALLOW[me] = true;
