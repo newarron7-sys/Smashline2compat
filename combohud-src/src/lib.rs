@@ -211,8 +211,8 @@ parry_zoom = 1.3\nparry_zoom_duree = 14\n\
 advantage_hits = 15\nadv_size = 0.05\nadv_dy = 0.085\n# adv_duree : temps d'affichage d'ADVANTAGE!! en images (60 = 1 s ; 0 = comme le COUNTER)\nadv_duree = 0\n\
 # --- JAUGE DE VIE (mode Endurance seulement) ---\n\
 # La jauge est dans le layout du HUD (fixe à l'écran) ; tout son aspect se règle ici, sans retoucher le layout.\n\
-# vie : 1 = activée · vie_style : 1 = Dragon Ball FighterZ, 2 = Street Fighter, 3 = vert -> rouge, 4 = Guilty Gear Strive (biseau + nom dans la jauge)\n\
-# vie_pente : biseau du bout (0 = droit, 1 = 45°) · vie_nom : 1 = nom du perso dans la jauge, 0 = à sa place d'origine (vide = selon le modèle)\n\
+# vie : 1 = activée · vie_style : 1 = Dragon Ball FighterZ, 2 = Street Fighter, 3 = vert -> rouge, 4 = Guilty Gear Strive (biseau)\n\
+# vie_pente : biseau du bout (0 = droit, 1 = 45°) · vie_nom : 1 = nom du perso dans la jauge, 0 ou vide = nom et plaque à leur place\n\
 # vie_couleur / vie_couleur_degats / vie_couleur_fond / vie_couleur_contour : couleur en RRGGBB (ex. FFD214) ; vide = celle du modèle\n\
 # vie_w : longueur · vie_h : épaisseur · vie_bord : contour · vie_dx / vie_dy : décalage (unités du HUD : l'écran fait 1920 x 1080 ; vie_dy positif = plus haut)\n\
 # vie_relief : 1 = léger dégradé · vie_retard : images avant que la partie « dégâts » se vide\n\
@@ -909,7 +909,8 @@ fn vie_dims(c: &Cfg) -> (f32, f32, f32, bool) {
     let h = if c.vie_h > 0.0 { c.vie_h } else if strive { 26.0 } else { 14.0 };
     let b = if c.vie_bord >= 0.0 { c.vie_bord } else if strive { 5.0 } else { 3.0 };
     let s = if c.vie_pente >= 0.0 { c.vie_pente } else if strive { 1.0 } else { 0.0 };
-    let nom = if c.vie_nom >= 0 { c.vie_nom == 1 } else { strive };
+    // le nom reste à sa place (avec sa plaque) sauf si vie_nom = 1
+    let nom = c.vie_nom == 1;
     (h, b, s, nom)
 }
 
