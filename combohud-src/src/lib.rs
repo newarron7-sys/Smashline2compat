@@ -1239,9 +1239,20 @@ unsafe fn status_pre_dead_hook(fighter: &mut L2CFighterCommon) -> L2CValue {
     call_original!(fighter)
 }
 
+static mut LAYOUT_HOOK_POSE: bool = false;
+
 fn nro_hook(info: &skyline::nro::NroInfo) {
     if info.name == "common" {
         skyline::install_hooks!(status_pre_dead_hook);
+        // Layout::Draw détourné seulement ici, après le main de tous les plugins :
+        // le Training Modpack cherche les octets d'origine de Layout::Draw dans son main
+        // et plante (« Failed to find offset for DRAW ») s'ils sont déjà modifiés.
+        unsafe {
+            if !LAYOUT_HOOK_POSE {
+                LAYOUT_HOOK_POSE = true;
+                install_layout_hook();
+            }
+        }
     }
 }
 
@@ -2107,6 +2118,5 @@ pub fn main() {
     }
     skyline::install_hooks!(notify_log_event_collision_hit, hit_absolute_hook, hit_absolute_joint_hook, set_shield_type_hook);
     skyline::nro::add_hook(nro_hook).ok();
-    unsafe { install_layout_hook(); }
     Agent::new("fighter").on_line(Main, fighter_frame).install();
 }
