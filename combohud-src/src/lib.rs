@@ -152,7 +152,7 @@ static mut ONLY: Vec<String> = Vec::new();
 /// son joué au parry et au palier de coups (nom du son dans la banque se_common)
 static mut SE_NAME: String = String::new();
 /// durée maximale du son (en images) avant de le couper
-static mut SE_LEN: i32 = 0;
+static mut SE_LEN: i32 = 150;
 /// son « DANGER » (celui du final zoom dans ton mod de sons)
 static mut SE_DANGER: String = String::new();
 /// son du portrait de Final Smash
@@ -186,8 +186,8 @@ counter = 1\ncounter_x = 0.10\ncounter_y = 0.275\ncounter_size = 0.11\ncounter_s
 # counter_duree : durée d'affichage du COUNTER en images (60 = 1 s ; 92 = durée de Strive)\n\
 counter_duree = 92\n\
 # break_hits : le son est joué quand un combo atteint ces nombres de coups (liste possible, ex. 15, 25, 40 ; 0 = jamais)\n\
-# son : son joué au parry et à break_hits (se_common_dizzy = étourdi après un bouclier cassé) · son_duree : 0 = joué en entier (sinon coupé après ce nombre d'images)\n\
-break_hits = 15\nson = se_common_dizzy\nson_duree = 90\n\
+# son : son joué au parry et à break_hits (se_common_dizzy = étourdi après un bouclier cassé) · son_duree : coupé après ce nombre d'images (60 = 1 s ; 180 = 3 s maximum ; 0 = 2,5 s)\n\
+break_hits = 15\nson = se_common_dizzy\nson_duree = 150\n\
 # --- DANGER ---\n\
 # son_danger : son joué quand on spike quelqu'un et à danger_hits coups (celui du final zoom de ton mod de sons)\n\
 # danger_hits : paliers où DANGER traverse l'écran + son DANGER + la caméra tremble 2 fois (vide = jamais) · danger_spike : 1 = son DANGER quand on spike\n\
@@ -287,7 +287,8 @@ unsafe fn load_cfg() {
                     continue;
                 }
                 if k == "son_duree" {
-                    if let Ok(n) = v.parse::<i32>() { SE_LEN = n.max(0); }
+                    // jamais plus de 3 s (le son d'étourdissement est une boucle : sans arrêt il ne s'arrête jamais) ; 0 ou vide = 2,5 s
+                    if let Ok(n) = v.parse::<i32>() { SE_LEN = if n <= 0 { 150 } else { n.min(180) }; }
                     continue;
                 }
                 if k == "persos" {
@@ -1797,7 +1798,7 @@ unsafe fn play_stun_se(boma: *mut BattleObjectModuleAccessor, me: usize) {
 }
 
 unsafe fn stun_se_frame(boma: *mut BattleObjectModuleAccessor, me: usize) {
-    if SE_T[me] < 0 || SE_LEN == 0 {
+    if SE_T[me] < 0 {
         return;
     }
     SE_T[me] += 1;
