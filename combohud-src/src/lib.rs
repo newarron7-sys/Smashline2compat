@@ -135,6 +135,7 @@ struct Cfg {
     vie_nom: i32,
     /// « VS » entre les deux jauges (Endurance à 2 joueurs) : décalage et taille
     vs: bool,
+    hud_layout: bool,
     vs_dx: f32,
     vs_dy: f32,
     vs_taille: f32,
@@ -145,7 +146,7 @@ struct Cfg {
     ko_ralenti_force: i32,
 }
 
-const DEFAULT: Cfg = Cfg { enabled: true, x: 0.04, y: 0.40, size: 0.13, side: 0, z: 1.0, quad: 6.5, min_hits: 2, linger: 60, grace: 20, grace_cpu: -1, spacing: 1.0, cpu: true, debug: false, test: false, aspect: 3.5, counter: true, counter_x: 0.10, counter_y: 0.275, counter_size: 0.11, counter_sound: true, counter_test: false, counter_duree: 92, break_hits: 15, danger_hits: 30, danger_spike: true, parry_quake: true, cutin_hits: 25, effets: true, contre: true, contre_zoom: true, parry_paralysie: 1, parry_paralysie_degats: 4.0, parry_crumple: true, parry_danger: true, parry_renvoi: true, parry_focus: true, focus_size: 0.07, focus_y: 0.275, focus_duree: 60, focus_zoom: 1.5, focus_gel: 20, focus_sombre: 0.5, focus_traits: true, parry_zoom: 1.3, parry_zoom_duree: 14, danger_size: 0.13, danger_y: 0.47, stun_hits: 15, adv_size: 0.05, adv_dy: 0.085, adv_duree: 0, vie: true, vie_dx: 0.0, vie_dy: 0.0, vie_w: -1.0, vie_h: -1.0, vie_bord: -1.0, vie_retard: 40, vie_style: 6, vie_couleur: -1, vie_couleur_degats: -1, vie_couleur_fond: -1, vie_couleur_contour: -1, vie_relief: true, vie_pente: -1.0, vie_nom: -1, vs: true, vs_dx: 0.0, vs_dy: 0.0, vs_taille: 1.0, ko: true, ko_duree: 180, ko_ralenti: 60, ko_ralenti_force: 2 };
+const DEFAULT: Cfg = Cfg { enabled: true, x: 0.04, y: 0.40, size: 0.13, side: 0, z: 1.0, quad: 6.5, min_hits: 2, linger: 60, grace: 20, grace_cpu: -1, spacing: 1.0, cpu: true, debug: false, test: false, aspect: 3.5, counter: true, counter_x: 0.10, counter_y: 0.275, counter_size: 0.11, counter_sound: true, counter_test: false, counter_duree: 92, break_hits: 15, danger_hits: 30, danger_spike: true, parry_quake: true, cutin_hits: 25, effets: true, contre: true, contre_zoom: true, parry_paralysie: 1, parry_paralysie_degats: 4.0, parry_crumple: true, parry_danger: true, parry_renvoi: true, parry_focus: true, focus_size: 0.07, focus_y: 0.275, focus_duree: 60, focus_zoom: 1.5, focus_gel: 20, focus_sombre: 0.5, focus_traits: true, parry_zoom: 1.3, parry_zoom_duree: 14, danger_size: 0.13, danger_y: 0.47, stun_hits: 15, adv_size: 0.05, adv_dy: 0.085, adv_duree: 0, vie: true, vie_dx: 0.0, vie_dy: 0.0, vie_w: -1.0, vie_h: -1.0, vie_bord: -1.0, vie_retard: 40, vie_style: 6, vie_couleur: -1, vie_couleur_degats: -1, vie_couleur_fond: -1, vie_couleur_contour: -1, vie_relief: true, vie_pente: -1.0, vie_nom: -1, vs: true, hud_layout: true, vs_dx: 0.0, vs_dy: 0.0, vs_taille: 1.0, ko: true, ko_duree: 180, ko_ralenti: 60, ko_ralenti_force: 2 };
 static mut CFG: Cfg = DEFAULT;
 static mut CFG_RELOADED: bool = false;
 static mut ONLY: Vec<String> = Vec::new();
@@ -225,6 +226,8 @@ advantage_hits = 15\nadv_size = 0.05\nadv_dy = 0.085\n# adv_duree : temps d'affi
 vie = 1\nvie_style = 6\nvie_pente =\nvie_nom =\nvie_couleur =\nvie_couleur_degats =\nvie_couleur_fond =\nvie_couleur_contour =\nvie_w =\nvie_h =\nvie_bord =\nvie_dx = 0\nvie_dy = 0\nvie_relief = 1\nvie_retard = 40\n\
 # vs : 1 = « VS » entre les deux jauges (à 2 joueurs) · vs_dx / vs_dy : décalage (unités du HUD, vs_dy positif = plus haut) · vs_taille : 1 = normal\n\
 vs = 1\nvs_dx = 0\nvs_dy = 0\nvs_taille = 1\n\
+# hud_layout : 1 = compteur, COUNTER, DANGER, ADVANTAGE et FOCUS dessinés dans le layout du HUD (fixes à l'écran) ; 0 = en effets (ancienne méthode)\n\
+hud_layout = 1\n\
 # --- KO EN ENDURANCE (toutes les stocks) ---\n\
 # ko : 1 = à 0 PV, même s'il reste des stocks, le perso est éjecté au ralenti, reste sur le terrain puis disparaît\n\
 # ko_duree : images entre le KO et la disparition (60 = 1 s) · ko_ralenti : durée du ralenti (0 = pas de ralenti) · ko_ralenti_force : 2 = 2 fois plus lent\n\
@@ -358,6 +361,7 @@ unsafe fn load_cfg() {
                     "vie_pente" if f >= 0.0 => c.vie_pente = f.min(3.0),
                     "vie_nom" => c.vie_nom = if f != 0.0 { 1 } else { 0 },
                     "vs" => c.vs = f != 0.0,
+                    "hud_layout" => c.hud_layout = f != 0.0,
                     "vs_dx" => c.vs_dx = f,
                     "vs_dy" => c.vs_dy = f,
                     "vs_taille" => c.vs_taille = f.max(0.1),
@@ -756,6 +760,11 @@ unsafe fn spawn(boma: *mut BattleObjectModuleAccessor, name: &str) -> u32 {
 }
 
 unsafe fn kill(boma: *mut BattleObjectModuleAccessor, h: &mut u32) {
+    if *h & SPR_FLAG != 0 {
+        spr_free(*h);
+        *h = NONE;
+        return;
+    }
     if *h != NONE {
         if EffectModule::is_exist_effect(boma, *h) {
             // cacher puis tuer immédiatement (comme Bayonetta Combo Points), sinon l'ancien chiffre reste dans le décor
@@ -767,6 +776,19 @@ unsafe fn kill(boma: *mut BattleObjectModuleAccessor, h: &mut u32) {
 }
 
 unsafe fn place(boma: *mut BattleObjectModuleAccessor, h: &mut u32, name: &str, cam: [f32; 4], c: &Cfg, cx: f32, cy: f32, w: f32, hgt: f32, alpha: f32) {
+    if lay_on() {
+        // HUD dans le layout : cam = écran virtuel 1920 x 1080 (voir hud_cam)
+        if *h != NONE && *h & SPR_FLAG == 0 {
+            kill(boma, h);
+        }
+        let [l, r, t, b] = cam;
+        spr_set(h, entry(boma), tex_of(name), l + cx * (r - l) - 960.0, t - cy * (t - b) - 540.0, w, hgt, alpha);
+        return;
+    }
+    if *h & SPR_FLAG != 0 {
+        spr_free(*h);
+        *h = NONE;
+    }
     if *h == NONE || !EffectModule::is_exist_effect(boma, *h) {
         *h = spawn(boma, name);
         if *h == NONE {
@@ -780,6 +802,167 @@ unsafe fn place(boma: *mut BattleObjectModuleAccessor, h: &mut u32, name: &str, 
     EffectModule::set_scale(boma, *h, &sc);
     EffectModule::set_alpha(boma, *h, alpha);
     EffectModule::set_visible(boma, *h, true);
+}
+
+// ------------------------------------------------------------------ HUD dans le layout (conteneur « chud » d'info_melee)
+// Le compteur, COUNTER, DANGER, ADVANTAGE et FOCUS sont des images du layout du HUD : fixes à l'écran,
+// elles ne bougent plus avec la caméra. Le jeu (fighter_frame) remplit SPR ; le dessin du HUD place les images.
+// Un « handle » de sprite = SPR_FLAG | génération << 8 | index (les handles d'effets du jeu n'ont jamais ce bit).
+const SPR_FLAG: u32 = 0x4000_0000;
+const SPR_N: usize = 64;
+#[derive(Clone, Copy)]
+struct Spr {
+    used: bool,
+    gen: u32,
+    owner: usize,
+    tick: u32,
+    tex: u8,
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    rgb: (f32, f32, f32),
+    a: f32,
+}
+const SPR0: Spr = Spr { used: false, gen: 0, owner: 0, tick: 0, tex: 255, x: 0.0, y: 0.0, w: 0.0, h: 0.0, rgb: (1.0, 1.0, 1.0), a: 0.0 };
+static mut SPR: [Spr; SPR_N] = [SPR0; SPR_N];
+static mut SPR_GEN: u32 = 0;
+/// le layout installé contient le conteneur « chud » (vu au dernier dessin du HUD)
+static mut CHUD_OK: bool = false;
+static mut CHUD_LOG: bool = false;
+/// images du conteneur, par texture (même ordre que dans le layout : traînées derrière, étincelles devant)
+const CHUD_POOL: [(u8, u8); 18] = [(14, 4), (12, 3), (15, 2), (16, 3), (17, 3), (11, 3), (10, 3),
+    (0, 4), (1, 4), (2, 4), (3, 4), (4, 4), (5, 4), (6, 4), (7, 4), (8, 4), (9, 4), (13, 12)];
+
+unsafe fn lay_on() -> bool {
+    CFG.hud_layout && CHUD_OK
+}
+
+/// caméra pour le HUD : en mode layout, un « écran » virtuel de 1920 x 1080 (unités du layout)
+unsafe fn hud_cam() -> [f32; 4] {
+    if lay_on() {
+        [0.0, 1920.0, 1080.0, 0.0]
+    } else {
+        core::mem::transmute(get_camera_range())
+    }
+}
+
+fn tex_of(name: &str) -> u8 {
+    let n = name.strip_prefix("sys_combohud_").unwrap_or(name);
+    match n {
+        "hit" => 10,
+        "combo" => 11,
+        "counter" => 12,
+        "spark" => 13,
+        "swoosh" => 14,
+        "danger" => 15,
+        "adv" => 16,
+        "focus" => 17,
+        _ => match n.strip_prefix('d').and_then(|d| d.parse::<u8>().ok()) {
+            Some(d) if d < 10 => d,
+            _ => 255,
+        },
+    }
+}
+
+/// encore redessiné par son joueur (sinon : abandonné, on ne l'affiche plus et la place est réutilisable)
+unsafe fn spr_alive(s: &Spr) -> bool {
+    s.used && s.owner < 8 && ST[s.owner].tick.wrapping_sub(s.tick) <= 2
+}
+
+unsafe fn spr_index(h: u32) -> Option<usize> {
+    if h & SPR_FLAG == 0 {
+        return None;
+    }
+    let k = (h & 0xff) as usize;
+    if k < SPR_N && SPR[k].used && SPR[k].gen == (h >> 8) & 0x3f_ffff { Some(k) } else { None }
+}
+
+unsafe fn spr_free(h: u32) {
+    if let Some(k) = spr_index(h) {
+        SPR[k].used = false;
+    }
+}
+
+unsafe fn spr_set(h: &mut u32, owner: usize, tex: u8, x: f32, y: f32, w: f32, hh: f32, a: f32) {
+    let i = match spr_index(*h) {
+        Some(k) => k,
+        None => {
+            let Some(k) = (0..SPR_N).find(|&k| !spr_alive(&SPR[k])) else {
+                *h = NONE;
+                return;
+            };
+            SPR_GEN = SPR_GEN % 0x3f_ffff + 1;
+            SPR[k] = Spr { used: true, gen: SPR_GEN, ..SPR0 };
+            *h = SPR_FLAG | (SPR_GEN << 8) | k as u32;
+            k
+        }
+    };
+    let s = &mut SPR[i];
+    s.owner = owner.min(7);
+    s.tick = ST[s.owner].tick;
+    s.tex = tex;
+    s.x = x;
+    s.y = y;
+    s.w = w;
+    s.h = hh;
+    s.a = a;
+}
+
+/// teinte d'un élément du HUD (effet du jeu ou image du layout)
+unsafe fn fx_rgb(boma: *mut BattleObjectModuleAccessor, h: u32, rgb: (f32, f32, f32)) {
+    if h == NONE {
+        return;
+    }
+    if h & SPR_FLAG != 0 {
+        if let Some(k) = spr_index(h) {
+            SPR[k].rgb = rgb;
+        }
+        return;
+    }
+    EffectModule::set_rgb(boma, h, rgb.0, rgb.1, rgb.2);
+}
+
+/// dessin du HUD (fil de rendu) : place les images du conteneur « chud » d'après SPR
+unsafe fn chud_draw(root: &skyline::nn::ui2d::Pane) {
+    use smash::ui2d::SmashPane;
+    let Some(cont) = root.find_pane_by_name("chud", false) else {
+        CHUD_OK = false;
+        return;
+    };
+    if !CHUD_OK && !CHUD_LOG {
+        CHUD_LOG = true;
+        log_vie("HUD de combo : conteneur chud trouvé dans le layout (compteur fixe à l'écran)");
+    }
+    CHUD_OK = true;
+    let on = CFG.hud_layout;
+    for (tex, n) in CHUD_POOL {
+        let mut j = 0u8;
+        if on {
+            for i in 0..SPR_N {
+                if j >= n {
+                    break;
+                }
+                let s = SPR[i];
+                if s.tex != tex || !spr_alive(&s) || !(s.a > 0.003) || !(s.w > 0.1) || !(s.h > 0.1) {
+                    continue;
+                }
+                if let Some(p) = cont.find_pane_by_name(&format!("ch{:02}_{}", tex, j), false) {
+                    pane_geom(p, s.x, s.y, 1.0, 1.0, s.w, s.h);
+                    let c = |v: f32| (v * 255.0).clamp(0.0, 255.0) as u8;
+                    let col = [c(s.rgb.0), c(s.rgb.1), c(s.rgb.2), c(s.a)];
+                    pic_rgba(p, col, col, col, col);
+                }
+                j += 1;
+            }
+        }
+        while j < n {
+            if let Some(p) = cont.find_pane_by_name(&format!("ch{:02}_{}", tex, j), false) {
+                p.set_visible(false);
+            }
+            j += 1;
+        }
+    }
 }
 
 unsafe fn hide_all(boma: *mut BattleObjectModuleAccessor, s: &mut Combo) {
@@ -807,8 +990,7 @@ unsafe fn draw(boma: *mut BattleObjectModuleAccessor, me: usize, s: &mut Combo, 
 }
 
 unsafe fn draw_at(boma: *mut BattleObjectModuleAccessor, s: &mut Combo, c: &Cfg, alpha: f32, prefix: &str, left: bool) {
-    let v: float32x4_t = get_camera_range();
-    let cam: [f32; 4] = core::mem::transmute(v);
+    let cam = hud_cam();
     let (cam_w, cam_h) = (cam[1] - cam[0], cam[2] - cam[3]);
     TEST_T = TEST_T.wrapping_add(1);
     if TEST_T % 240 == 1 {
@@ -1498,6 +1680,7 @@ unsafe fn layout_draw_hook(layout: *mut skyline::nn::ui2d::Layout, draw_info: u6
                 log_vie(&format!("jauge de vie : HUD info_melee dessiné (vie = {}, style {})", CFG.vie as u8, CFG.vie_style));
             }
             vie_draw_hud(&*(*layout).root_pane);
+            chud_draw(&*(*layout).root_pane);
         }
     }
     call_original!(layout, draw_info, cmd_buffer);
@@ -1856,7 +2039,7 @@ unsafe fn counter_frame(boma: *mut BattleObjectModuleAccessor, me: usize, c: &Cf
         counter_kill(boma, f);
         return;
     }
-    let cam: [f32; 4] = core::mem::transmute(get_camera_range());
+    let cam = hud_cam();
     let ch = cam[2] - cam[3];
     if !(ch > 1.0) {
         return;
@@ -1888,9 +2071,7 @@ unsafe fn counter_frame(boma: *mut BattleObjectModuleAccessor, me: usize, c: &Cf
     let hh = c.counter_size * ch * scale;
     let ww = hh * 4.0;
     place(boma, &mut f.main, "sys_combohud_counter", cam, c, cx, cy, ww, hh, alpha);
-    if f.main != NONE {
-        EffectModule::set_rgb(boma, f.main, rgb.0, rgb.1, rgb.2);
-    }
+    fx_rgb(boma, f.main, rgb);
     // traînée de feu derrière, au début
     if t < 15 {
         let a = 1.0 - tf / 15.0;
@@ -1909,9 +2090,7 @@ unsafe fn counter_frame(boma: *mut BattleObjectModuleAccessor, me: usize, c: &Cf
             let ss = sz * hh * (0.8 + 0.4 * tw);
             let dxs = if left { *dx } else { -*dx };
             place(boma, &mut f.sparks[k], "sys_combohud_spark", cam, c, cx + dxs, cy + dy, ss, ss, tw * alpha);
-            if f.sparks[k] != NONE {
-                EffectModule::set_rgb(boma, f.sparks[k], rgb.0, rgb.1, rgb.2);
-            }
+            fx_rgb(boma, f.sparks[k], rgb);
         } else {
             kill(boma, &mut f.sparks[k]);
         }
@@ -1979,7 +2158,7 @@ unsafe fn danger_frame(boma: *mut BattleObjectModuleAccessor, me: usize, c: &Cfg
         banner_kill(boma, f);
         return;
     }
-    let cam: [f32; 4] = core::mem::transmute(get_camera_range());
+    let cam = hud_cam();
     let ch = cam[2] - cam[3];
     let cw = cam[1] - cam[0];
     if !(ch > 1.0 && cw > 1.0) {
@@ -2005,9 +2184,7 @@ unsafe fn danger_frame(boma: *mut BattleObjectModuleAccessor, me: usize, c: &Cfg
     let ww = hh * 4.0;
     let y = c.danger_y;
     place(boma, &mut f.main, "sys_combohud_danger", cam, c, x, y, ww, hh, 1.0);
-    if f.main != NONE {
-        EffectModule::set_rgb(boma, f.main, rgb.0, rgb.1, rgb.2);
-    }
+    fx_rgb(boma, f.main, rgb);
     // traînée pendant l'entrée et la sortie
     let wf = ww / cw;
     if t < IN || t >= IN + HOLD {
@@ -2023,9 +2200,7 @@ unsafe fn danger_frame(boma: *mut BattleObjectModuleAccessor, me: usize, c: &Cfg
             let tw = 0.55 + 0.45 * (tf * 0.45 + k as f32 * 1.7).sin();
             let ss = sz * ww * (0.8 + 0.4 * tw);
             place(boma, &mut f.sparks[k], "sys_combohud_spark", cam, c, x + dx * wf, y + dy * ww / ch, ss, ss, tw);
-            if f.sparks[k] != NONE {
-                EffectModule::set_rgb(boma, f.sparks[k], rgb.0, rgb.1, rgb.2);
-            }
+            fx_rgb(boma, f.sparks[k], rgb);
         } else {
             kill(boma, &mut f.sparks[k]);
         }
@@ -2051,7 +2226,7 @@ unsafe fn stun_frame(boma: *mut BattleObjectModuleAccessor, me: usize, c: &Cfg) 
         banner_kill(boma, f);
         return;
     }
-    let cam: [f32; 4] = core::mem::transmute(get_camera_range());
+    let cam = hud_cam();
     let ch = cam[2] - cam[3];
     if !(ch > 1.0) {
         return;
@@ -2204,7 +2379,7 @@ unsafe fn focus_frame(boma: *mut BattleObjectModuleAccessor, me: usize, c: &Cfg)
         focus_end(me);
         return;
     }
-    let cam: [f32; 4] = core::mem::transmute(get_camera_range());
+    let cam = hud_cam();
     let ch = cam[2] - cam[3];
     if !(ch > 1.0) {
         return;
@@ -2242,6 +2417,8 @@ unsafe extern "C" fn fighter_frame(fighter: &mut L2CFighterCommon) {
         if !CFG_RELOADED {
             CFG_RELOADED = true;
             load_cfg();
+            // nouveau match : plus aucune image du HUD de l'ancien
+            SPR = [SPR0; SPR_N];
         }
     } else {
         CFG_RELOADED = false;
