@@ -1295,12 +1295,18 @@ unsafe fn install_layout_hook() {
     let text = skyline::hooks::getRegionAddress(skyline::hooks::Region::Text) as *const u8;
     let at = std::slice::from_raw_parts(text.add(0x4b620), 32);
     let first = u32::from_le_bytes([at[0], at[1], at[2], at[3]]);
-    // soit la fonction d'origine, soit déjà détournée par un autre plugin (branchement « b »)
-    if at == DRAW_NEEDLE || (first & 0xfc00_0000) == 0x1400_0000 {
+    let second = u32::from_le_bytes([at[4], at[5], at[6], at[7]]);
+    // soit la fonction d'origine, soit déjà détournée par un autre plugin (Training Modpack…) :
+    // skyline écrit « b » (cible proche) ou « LDR X17, #8 ; BR X17 » (cible lointaine, cas des plugins),
+    // précédé d'un NOP si l'adresse n'est pas alignée sur 8
+    const LDR_X17: u32 = 0x5800_0051;
+    const NOP: u32 = 0xd503_201f;
+    let deja = (first & 0xfc00_0000) == 0x1400_0000 || first == LDR_X17 || (first == NOP && second == LDR_X17);
+    if at == DRAW_NEEDLE || deja {
         skyline::install_hook!(layout_draw_hook);
-        log("jauge de vie : dessin du HUD détourné (0x4b620)");
+        log(&format!("jauge de vie : dessin du HUD détourné (0x4b620, {})", if deja { "après un autre plugin" } else { "fonction d'origine" }));
     } else {
-        log("jauge de vie : Layout::Draw introuvable, jauge désactivée");
+        log(&format!("jauge de vie : Layout::Draw introuvable ({:08x} {:08x}), jauge désactivée", first, second));
     }
 }
 
