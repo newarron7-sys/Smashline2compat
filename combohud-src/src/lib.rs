@@ -782,7 +782,10 @@ unsafe fn place(boma: *mut BattleObjectModuleAccessor, h: &mut u32, name: &str, 
             kill(boma, h);
         }
         let [l, r, t, b] = cam;
-        spr_set(h, entry(boma), tex_of(name), l + cx * (r - l) - 960.0, t - cy * (t - b) - 540.0, w, hgt, alpha);
+        let tex = tex_of(name);
+        // bandeaux (COUNTER, DANGER, ADVANTAGE, FOCUS, traînées, étincelles) : 0,8 = taille vue en jeu avec les effets
+        let k = if tex >= 12 && tex != 255 { 0.8 } else { 1.0 };
+        spr_set(h, entry(boma), tex, l + cx * (r - l) - 960.0, t - cy * (t - b) - 540.0, w * k, hgt * k, alpha);
         return;
     }
     if *h & SPR_FLAG != 0 {
@@ -990,6 +993,10 @@ unsafe fn draw(boma: *mut BattleObjectModuleAccessor, me: usize, s: &mut Combo, 
 }
 
 unsafe fn draw_at(boma: *mut BattleObjectModuleAccessor, s: &mut Combo, c: &Cfg, alpha: f32, prefix: &str, left: bool) {
+    if lay_on() {
+        draw_lay(boma, s, c, alpha, prefix, left);
+        return;
+    }
     let cam = hud_cam();
     let (cam_w, cam_h) = (cam[1] - cam[0], cam[2] - cam[3]);
     TEST_T = TEST_T.wrapping_add(1);
@@ -1033,6 +1040,42 @@ unsafe fn draw_at(boma: *mut BattleObjectModuleAccessor, s: &mut Combo, c: &Cfg,
     place(boma, &mut s.combo, &format!("{}combo", prefix), cam, c, bx, y0 + 0.88 * dh + 0.5 * bh, bw * cam_h, bh * cam_h, alpha);
 }
 
+
+/// compteur dans le layout (pixels d'un écran 1920 x 1080). Mesuré sur une capture en jeu de l'ancien compteur
+/// (en effets) : avec les réglages par défaut, mêmes places et mêmes tailles qu'avant, mais fixe à l'écran.
+unsafe fn draw_lay(boma: *mut BattleObjectModuleAccessor, s: &mut Combo, c: &Cfg, alpha: f32, prefix: &str, left: bool) {
+    let (sw, sh) = (1920.0f32, 1080.0f32);
+    let cam = [0.0, sw, sh, 0.0];
+    let d = 1.12 * c.size * sh;
+    let pop = 1.0 + 0.3 * (s.pop as f32 / POP as f32);
+    let text = format!("{}", s.hits);
+    let n = text.len().min(3).max(1);
+    let pitch = 0.955 * d * c.spacing;
+    // positions depuis le bord du bloc
+    let d0 = 0.567 * d;
+    let hit_c = d0 + (n as f32 - 1.0) * pitch + 0.86 * d;
+    let (cb_w, cb_h) = (2.04 * d, 0.515 * d);
+    let right = (hit_c + 0.4 * d).max(cb_w - 0.03 * d);
+    let xl = if left { c.x * sw } else { sw * (1.0 - c.x) - right };
+    let cb_c = if left { xl - 0.03 * d + cb_w / 2.0 } else { sw * (1.0 - c.x) - cb_w / 2.0 };
+    let yt = c.y * sh;
+    for (k, ch) in text.bytes().take(3).enumerate() {
+        let val = (ch - b'0') as i32;
+        let dg = &mut s.digits[k];
+        if dg.0 != val {
+            kill(boma, &mut dg.1);
+            dg.0 = val;
+        }
+        let size = d * pop;
+        place(boma, &mut dg.1, &format!("{}d{}", prefix, val), cam, c, (xl + d0 + k as f32 * pitch) / sw, (yt + 0.64 * d) / sh, size, size, alpha);
+    }
+    for dg in s.digits.iter_mut().skip(n) {
+        kill(boma, &mut dg.1);
+        dg.0 = -1;
+    }
+    place(boma, &mut s.hit, &format!("{}hit", prefix), cam, c, (xl + hit_c) / sw, (yt + 0.83 * d) / sh, 0.79 * d, 0.79 * d, alpha);
+    place(boma, &mut s.combo, &format!("{}combo", prefix), cam, c, cb_c / sw, (yt + 1.465 * d) / sh, cb_w, cb_h, alpha);
+}
 
 // ------------------------------------------------------------------ jauge de vie (mode Endurance)
 
