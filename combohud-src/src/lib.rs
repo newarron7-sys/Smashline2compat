@@ -161,6 +161,9 @@ static mut SE_CUTIN: String = String::new();
 static mut SE_FOCUS: String = String::new();
 /// paliers DANGER (ex. 30, 50, 65, 75)
 static mut DANGER_LIST: Vec<u32> = Vec::new();
+/// effets de combo au-dessus de la tête (style Mario & Luigi / Sonic Colors) : un nom par palier
+static mut COMBO_FX: Vec<String> = Vec::new();
+static mut COMBO_FX_HITS: Vec<u32> = Vec::new();
 static mut ADV_LIST: Vec<u32> = Vec::new();
 static mut BREAK_LIST: Vec<u32> = Vec::new();
 
@@ -194,6 +197,8 @@ break_hits = 15\nson = se_common_dizzy\nson_duree = 150\n\
 # danger_hits : paliers où DANGER traverse l'écran + son DANGER + la caméra tremble 2 fois (vide = jamais) · danger_spike : 1 = son DANGER quand on spike\n\
 # danger_size : hauteur du texte DANGER · danger_y : hauteur à l'écran (0 = haut, 1 = bas)\n\
 # parry_quake : 1 = la caméra tremble au parry\n\
+# combo_fx : effets au-dessus de la tête à chaque palier du combo (vide = aucun) · combo_fx_coups : nombre de coups de chaque palier (le dernier se répète à chaque coup ensuite)\n\
+combo_fx = sys_combo_sonic_colors_good, sys_combo_sonic_colors_great, sys_combo_sonic_colors_awesome, sys_combo_sonic_colors_outstanding, sys_combo_sonic_colors_amazing\ncombo_fx_coups = 2, 3, 4, 5, 6\n\
 son_danger = se_common_finishhit\ndanger_hits = 30, 50, 65, 75\ndanger_size = 0.13\ndanger_y = 0.47\ndanger_spike = 1\nparry_quake = 1\n\
 # cutin_hits : à ce nombre de coups, le portrait de Final Smash du joueur (chara_6) apparaît avec son_cutin (0 = jamais)\n\
 # effets : 0 = version « sans effets » (pas de tremblement, pas de DANGER, pas de portrait)\n\
@@ -240,6 +245,8 @@ unsafe fn load_cfg() {
     SE_CUTIN = String::from("se_common_final_cutin");
     SE_FOCUS = String::from("se_common_criticalhit");
     DANGER_LIST = vec![30, 50, 65, 75];
+    COMBO_FX = ["good", "great", "awesome", "outstanding", "amazing"].iter().map(|n| format!("sys_combo_sonic_colors_{}", n)).collect();
+    COMBO_FX_HITS = vec![2, 3, 4, 5, 6];
     ADV_LIST = vec![15];
     BREAK_LIST = vec![15];
     match std::fs::read_to_string(CFG_PATH) {
@@ -263,6 +270,14 @@ unsafe fn load_cfg() {
                         "vie_couleur_contour" => c.vie_couleur_contour = val,
                         _ => {}
                     }
+                    continue;
+                }
+                if k == "combo_fx" {
+                    COMBO_FX = v.split(|ch: char| ch == ',' || ch.is_whitespace()).map(|x| x.trim().to_lowercase()).filter(|x| !x.is_empty()).collect();
+                    continue;
+                }
+                if k == "combo_fx_coups" {
+                    COMBO_FX_HITS = v.split(|ch: char| ch == ',' || ch.is_whitespace()).filter_map(|x| x.trim().parse::<f32>().ok()).filter(|x| *x > 0.0).map(|x| x as u32).collect();
                     continue;
                 }
                 if k == "danger_hits" {
@@ -491,13 +506,14 @@ struct Combo {
     danger: bool,
     quake_t: i32,
     cutin: bool,
+    fx: u32,
     tick: u32,
     last_hit_tick: u32,
     digits: [(i32, u32); 3],
     hit: u32,
     combo: u32,
 }
-const INIT: Combo = Combo { hits: 0, active: false, linger: 0, pop: 0, since: 0, free: 0, snd: false, danger: false, quake_t: -1, cutin: false, tick: 0, last_hit_tick: u32::MAX, digits: [(-1, NONE); 3], hit: NONE, combo: NONE };
+const INIT: Combo = Combo { hits: 0, active: false, linger: 0, pop: 0, since: 0, free: 0, snd: false, danger: false, quake_t: -1, cutin: false, fx: 0, tick: 0, last_hit_tick: u32::MAX, digits: [(-1, NONE); 3], hit: NONE, combo: NONE };
 static mut ST: [Combo; 8] = [INIT; 8];
 
 unsafe fn entry(boma: *mut BattleObjectModuleAccessor) -> usize {
@@ -522,6 +538,11 @@ unsafe fn add_hit(owner: *mut BattleObjectModuleAccessor) {
     }
     if CFG.cutin_hits > 0 && s.hits == CFG.cutin_hits {
         s.cutin = true;
+    }
+    // palier d'effet de combo : nombre de paliers atteints (le dernier se répète à chaque coup)
+    let tier = COMBO_FX_HITS.iter().take(COMBO_FX.len()).filter(|t| **t <= s.hits).count() as u32;
+    if tier > 0 {
+        s.fx = tier;
     }
     if DANGER_LIST.contains(&s.hits) {
         s.danger = true;
@@ -2517,6 +2538,15 @@ unsafe extern "C" fn fighter_frame(fighter: &mut L2CFighterCommon) {
         s.danger = false;
         if !SE_DANGER.is_empty() {
             SoundModule::play_se(boma, Hash40::new(&SE_DANGER), true, false, false, false, enSEType(0));
+        }
+    }
+    if s.fx > 0 {
+        let k = (s.fx - 1) as usize;
+        s.fx = 0;
+        if let Some(n) = COMBO_FX.get(k) {
+            // comme l'effet de combo Mario & Luigi : sur la tête de celui qui frappe
+            let zero = Vector3f { x: 0.0, y: 0.0, z: 0.0 };
+            EffectModule::req_on_joint(boma, Hash40::new(n), Hash40::new("head"), &zero, &zero, 1.0, &zero, &zero, false, 0, 0, 0);
         }
     }
     if s.cutin {
