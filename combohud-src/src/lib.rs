@@ -1022,7 +1022,7 @@ unsafe fn vs_draw(bar: &mut skyline::nn::ui2d::Pane, k: usize, c: &Cfg) {
         return;
     }
     // position d'origine dans le layout (centre de l'écran, entre les jauges), quel que soit le décalage du conteneur
-    p.pos_x = 668.0 + c.vs_dx - (bar.pos_x - VIE_BASE[k][0]);
+    p.pos_x = 621.0 + c.vs_dx - (bar.pos_x - VIE_BASE[k][0]);
     p.pos_y = 49.8 + c.vs_dy - (bar.pos_y - VIE_BASE[k][1]);
     p.flags |= 1 << 4; // IsGlobalMatrixDirty
     p.size_x = 100.0 * c.vs_taille;
@@ -1083,7 +1083,7 @@ unsafe fn vie_draw_hud(root: &skyline::nn::ui2d::Pane) {
             };
         }
         let m = VIE_M[k];
-        let w = if c.vie_w > 0.0 { c.vie_w } else if c.vie_style == 5 { 606.0 } else if c.vie_style >= 6 { 536.0 } else { 400.0 };
+        let w = if c.vie_w > 0.0 { c.vie_w } else if c.vie_style == 5 { 606.0 } else if c.vie_style >= 6 { 510.0 } else { 400.0 };
         if c.vie_style == 7 {
             // jauge « My Hero » (conteneur hpmha) ; hpbar reste affiché (sans ses couches) pour le VS
             bar.pos_x = VIE_BASE[k][0];
@@ -1190,7 +1190,7 @@ unsafe fn boss_draw(bar: &mut skyline::nn::ui2d::Pane, k: usize, m: f32, w: f32,
             p.set_visible(false);
         }
     }
-    if let Some(p) = bar.find_pane_by_name_recursive("hb_dm_c") {
+    if let Some(p) = bar.find_pane_by_name_recursive("hb_bk_c") {
         if run_o > 0.1 {
             // bout extérieur : même texture tournée d'un demi-tour (le haut dépasse vers l'extérieur)
             pane_set(p, m * (ox0 + e_o / 2.0), y, m, -1.0, e_o, ho, pal[3], false);
@@ -1207,18 +1207,21 @@ unsafe fn boss_draw(bar: &mut skyline::nn::ui2d::Pane, k: usize, m: f32, w: f32,
         let (a, z) = (d_o + bot, d_i + top);
         pane_set(p, m * (a + z) / 2.0, y, 1.0, 1.0, z - a, h, pal[2], false);
     }
-    if let Some(p) = bar.find_pane_by_name_recursive("hb_bk_c") {
-        if run > 0.1 {
-            let z = d_i + bot;
-            pane_set(p, m * (z - e / 2.0), y, -m, 1.0, e, h, pal[2], false);
+    // vie : frontière verticale ; elle se vide du côté du portrait vers le centre.
+    // Pleine, elle commence penchée comme le contour : hb_dm_c sert de bout extérieur penché de la vie
+    // (dessiné après le contour extérieur hb_bk_c ; le fond garde un bout droit, caché par le contour noir).
+    let ratio = VIE_RATIO[k];
+    let col = if VIE_FLASH[k] > 0 { pal[1] } else { pal[0] };
+    let start = d_o + top + (1.0 - ratio) * w;
+    if let Some(p) = bar.find_pane_by_name_recursive("hb_dm_c") {
+        if ratio > 0.0 && run > 0.1 && start < d_o + top + run * 0.5 {
+            let xl = d_o + top;
+            pane_set(p, m * (xl + e / 2.0), y, m, -1.0, e, h, col, false);
         } else {
             p.set_visible(false);
         }
     }
-    // vie : frontière verticale ; elle se vide du côté du portrait vers le centre
-    let ratio = VIE_RATIO[k];
-    let col = if VIE_FLASH[k] > 0 { pal[1] } else { pal[0] };
-    let bnd = (d_o + (top + bot) / 2.0 + (1.0 - ratio) * w).max(d_o + bot);
+    let bnd = start.max(d_o + bot);
     if let Some(p) = bar.find_pane_by_name_recursive("hb_fl_r") {
         let z = d_i + top;
         if ratio > 0.0 && z - bnd > 0.25 {
