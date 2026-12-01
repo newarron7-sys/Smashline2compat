@@ -1301,9 +1301,8 @@ unsafe fn pane_geom(p: &mut skyline::nn::ui2d::Pane, x: f32, y: f32, sx: f32, sy
     p.set_visible(true);
 }
 
-/// Jauge « My Hero One's Justice » (vie_style 7) : cadre noir épais (plus épais en bas et au bout intérieur),
-/// fine ligne claire, vie jaune (orangé côté portrait -> jaune vif côté centre), dégâts récents en rouge,
-/// fond sombre translucide, ombre portée, penchée vers le centre de l'écran.
+/// Jauge « My Hero One's Justice » (vie_style 7), version de la 1re simulation : droite, bouts penchés,
+/// cadre noir / fine ligne claire / noir, vie jaune, dégâts récents en rouge, fond bleu nuit translucide.
 unsafe fn mha_draw(cont: &mut skyline::nn::ui2d::Pane, k: usize, m: f32, w: f32, c: &Cfg) {
     cont.set_visible(true);
     if MHA_BASE[k][0].is_nan() {
@@ -1311,17 +1310,17 @@ unsafe fn mha_draw(cont: &mut skyline::nn::ui2d::Pane, k: usize, m: f32, w: f32,
     }
     cont.pos_x = MHA_BASE[k][0];
     cont.pos_y = MHA_BASE[k][1];
-    cont.rot_z = -m * 1.85; // descend vers le centre de l'écran
+    cont.rot_z = 0.0; // droite, comme la simulation choisie
     cont.flags |= 1 << 4;
     let h = if c.vie_h > 0.0 { c.vie_h } else { 21.0 };
-    let kk = 0.62; // pente des bouts
+    let kk = 0.55; // pente des bouts
     let d_o = 38.0 + c.vie_dx;
     let y0 = 37.0 + c.vie_dy; // centre de la vie (unités du HUD, + = haut)
     // couches du cadre (épaisseur haut, bas, bout extérieur, bout intérieur), de l'extérieur vers l'intérieur
     let frame: [(&str, f32, f32, f32, f32, (f32, f32, f32)); 3] = [
-        ("ob", 3.5, 7.5, 10.4, 19.7, (6.0, 5.0, 8.0)),
-        ("gl", 2.1, 2.1, 2.5, 3.0, (150.0, 144.0, 136.0)),
-        ("dk", 1.0, 1.0, 1.4, 1.4, (40.0, 34.0, 28.0)),
+        ("ob", 2.9, 2.9, 7.0, 7.0, (8.0, 8.0, 10.0)),
+        ("gl", 2.1, 2.1, 2.5, 2.5, (214.0, 206.0, 206.0)),
+        ("dk", 2.5, 2.5, 4.6, 4.6, (10.0, 9.0, 12.0)),
     ];
     let tt: f32 = frame.iter().map(|f| f.1).sum();
     let bb: f32 = frame.iter().map(|f| f.2).sum();
@@ -1337,11 +1336,12 @@ unsafe fn mha_draw(cont: &mut skyline::nn::ui2d::Pane, k: usize, m: f32, w: f32,
         let xr = d_o + (w + ei - e_i) + kk * t;
         (xl, xr, kk * (y2 - y1), y0 - (y1 + y2) / 2.0, y2 - y1)
     };
-    // ombre portée (forme du cadre, décalée vers le centre et vers le bas)
+    // pas d'ombre portée (version de la simulation choisie)
     {
-        let (xl, xr, run, yc, hh) = geom(0.0, 0.0, 0.0, 0.0);
-        let z = (0.0, 0.0, 0.0);
-        mha_layer(cont, "sh", m, xl + 4.6, xr + 4.6, run, yc - 4.6, hh, z, z, 0.0, 1.0, 1.0, 1.0, 165, true);
+        use smash::ui2d::SmashPane;
+        for n in ["hm_sh_r", "hm_sh_i", "hm_sh_o"] {
+            if let Some(p) = cont.find_pane_by_name_recursive(n) { p.set_visible(false); }
+        }
     }
     let (mut t, mut b, mut e_o, mut e_i) = (0.0, 0.0, 0.0, 0.0);
     for (n, ft, fb, feo, fei, col) in frame.iter() {
@@ -1351,8 +1351,8 @@ unsafe fn mha_draw(cont: &mut skyline::nn::ui2d::Pane, k: usize, m: f32, w: f32,
     }
     // intérieur : fond sombre translucide, dégâts récents (rouge), vie
     let (xl, xr, run, yc, hh) = geom(tt, bb, eo, ei);
-    let bk = match c.vie_couleur_fond { v if v >= 0 => hexc(v), _ => (22.0, 44.0, 58.0) };
-    mha_layer(cont, "bk", m, xl, xr, run, yc, hh, bk, bk, xl, w, 1.0, 1.0, 204, true);
+    let bk = match c.vie_couleur_fond { v if v >= 0 => hexc(v), _ => (16.0, 38.0, 60.0) };
+    mha_layer(cont, "bk", m, xl, xr, run, yc, hh, bk, bk, xl, w, 1.0, 1.0, 191, true);
     let ratio = VIE_RATIO[k];
     let trail = VIE_TRAIL[k].max(ratio);
     let mid = xl + run / 2.0; // frontière verticale prise à mi-hauteur
@@ -1363,10 +1363,10 @@ unsafe fn mha_draw(cont: &mut skyline::nn::ui2d::Pane, k: usize, m: f32, w: f32,
     } else {
         mha_layer(cont, "tr", m, xr, xr, 0.0, yc, hh, rouge, rouge, xl, w, 1.0, 1.0, 255, false);
     }
-    let (c_out, c_in) = match c.vie_couleur { v if v >= 0 => (hexc(v), hexc(v)), _ => ((252.0, 176.0, 34.0), (255.0, 238.0, 40.0)) };
+    let (c_out, c_in) = match c.vie_couleur { v if v >= 0 => (hexc(v), hexc(v)), _ => ((253.0, 214.0, 48.0), (253.0, 214.0, 48.0)) };
     let bf = (mid + (1.0 - ratio) * w).max(xl + run);
     if ratio > 0.0 {
-        mha_layer(cont, "fl", m, bf - run, xr, run, yc, hh, c_out, c_in, xl, w, 1.03, 0.9, 255, false);
+        mha_layer(cont, "fl", m, bf - run, xr, run, yc, hh, c_out, c_in, xl, w, 1.04, 0.92, 255, false);
     } else {
         mha_layer(cont, "fl", m, xr, xr, 0.0, yc, hh, c_out, c_in, xl, w, 1.0, 1.0, 255, false);
     }
