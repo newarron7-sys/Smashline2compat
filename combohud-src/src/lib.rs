@@ -950,7 +950,12 @@ unsafe fn fx_rgb(boma: *mut BattleObjectModuleAccessor, h: u32, rgb: (f32, f32, 
 /// dessin du HUD (fil de rendu) : place les images du conteneur « chud » d'après SPR
 unsafe fn chud_draw(root: &skyline::nn::ui2d::Pane) {
     use smash::ui2d::SmashPane;
-    let Some(cont) = root.find_pane_by_name("chud", false) else {
+    // recherche récursive (même fonction que pour la jauge de vie, éprouvée en jeu)
+    let Some(cont) = root.find_pane_by_name_recursive("chud") else {
+        if !CHUD_LOG {
+            CHUD_LOG = true;
+            log_vie("HUD de combo : conteneur chud ABSENT du layout -> compteur en effets (layout.arc pas remplacé ?)");
+        }
         CHUD_OK = false;
         return;
     };
@@ -971,7 +976,7 @@ unsafe fn chud_draw(root: &skyline::nn::ui2d::Pane) {
                 if s.tex != tex || !spr_alive(&s) || !(s.a > 0.003) || !(s.w > 0.1) || !(s.h > 0.1) {
                     continue;
                 }
-                if let Some(p) = cont.find_pane_by_name(&format!("ch{:02}_{}", tex, j), false) {
+                if let Some(p) = cont.find_pane_by_name_recursive(&format!("ch{:02}_{}", tex, j)) {
                     pane_geom(p, s.x, s.y, 1.0, 1.0, s.w, s.h);
                     let c = |v: f32| (v * 255.0).clamp(0.0, 255.0) as u8;
                     let col = [c(s.rgb.0), c(s.rgb.1), c(s.rgb.2), c(s.a)];
@@ -981,7 +986,7 @@ unsafe fn chud_draw(root: &skyline::nn::ui2d::Pane) {
             }
         }
         while j < n {
-            if let Some(p) = cont.find_pane_by_name(&format!("ch{:02}_{}", tex, j), false) {
+            if let Some(p) = cont.find_pane_by_name_recursive(&format!("ch{:02}_{}", tex, j)) {
                 p.set_visible(false);
             }
             j += 1;
