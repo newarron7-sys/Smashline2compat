@@ -136,6 +136,7 @@ struct Cfg {
     /// « VS » entre les deux jauges (Endurance à 2 joueurs) : décalage et taille
     vs: bool,
     hud_layout: bool,
+    vie_clignote: bool,
     vs_dx: f32,
     vs_dy: f32,
     vs_taille: f32,
@@ -146,7 +147,7 @@ struct Cfg {
     ko_ralenti_force: i32,
 }
 
-const DEFAULT: Cfg = Cfg { enabled: true, x: 0.04, y: 0.40, size: 0.13, side: 0, z: 1.0, quad: 6.5, min_hits: 2, linger: 60, grace: 20, grace_cpu: -1, spacing: 1.0, cpu: true, debug: false, test: false, aspect: 3.5, counter: true, counter_x: 0.10, counter_y: 0.275, counter_size: 0.11, counter_sound: true, counter_test: false, counter_duree: 92, break_hits: 15, danger_hits: 30, danger_spike: true, parry_quake: true, cutin_hits: 25, effets: true, contre: true, contre_zoom: true, parry_paralysie: 1, parry_paralysie_degats: 4.0, parry_crumple: true, parry_danger: true, parry_renvoi: true, parry_focus: true, focus_size: 0.07, focus_y: 0.275, focus_duree: 60, focus_zoom: 1.5, focus_gel: 20, focus_sombre: 0.5, focus_traits: true, parry_zoom: 1.3, parry_zoom_duree: 14, danger_size: 0.13, danger_y: 0.47, stun_hits: 15, adv_size: 0.05, adv_dy: 0.085, adv_duree: 0, vie: true, vie_dx: 0.0, vie_dy: 0.0, vie_w: -1.0, vie_h: -1.0, vie_bord: -1.0, vie_retard: 40, vie_style: 6, vie_couleur: -1, vie_couleur_degats: -1, vie_couleur_fond: -1, vie_couleur_contour: -1, vie_relief: true, vie_pente: -1.0, vie_nom: -1, vs: true, hud_layout: true, vs_dx: 0.0, vs_dy: 0.0, vs_taille: 1.0, ko: true, ko_duree: 180, ko_ralenti: 60, ko_ralenti_force: 2 };
+const DEFAULT: Cfg = Cfg { enabled: true, x: 0.04, y: 0.40, size: 0.13, side: 0, z: 1.0, quad: 6.5, min_hits: 2, linger: 60, grace: 20, grace_cpu: -1, spacing: 1.0, cpu: true, debug: false, test: false, aspect: 3.5, counter: true, counter_x: 0.10, counter_y: 0.275, counter_size: 0.11, counter_sound: true, counter_test: false, counter_duree: 92, break_hits: 15, danger_hits: 30, danger_spike: true, parry_quake: true, cutin_hits: 25, effets: true, contre: true, contre_zoom: true, parry_paralysie: 1, parry_paralysie_degats: 4.0, parry_crumple: true, parry_danger: true, parry_renvoi: true, parry_focus: true, focus_size: 0.07, focus_y: 0.275, focus_duree: 60, focus_zoom: 1.5, focus_gel: 20, focus_sombre: 0.5, focus_traits: true, parry_zoom: 1.3, parry_zoom_duree: 14, danger_size: 0.13, danger_y: 0.47, stun_hits: 15, adv_size: 0.05, adv_dy: 0.085, adv_duree: 0, vie: true, vie_dx: 0.0, vie_dy: 0.0, vie_w: -1.0, vie_h: -1.0, vie_bord: -1.0, vie_retard: 40, vie_style: 6, vie_couleur: -1, vie_couleur_degats: -1, vie_couleur_fond: -1, vie_couleur_contour: -1, vie_relief: true, vie_pente: -1.0, vie_nom: -1, vs: true, hud_layout: true, vie_clignote: true, vs_dx: 0.0, vs_dy: 0.0, vs_taille: 1.0, ko: true, ko_duree: 180, ko_ralenti: 60, ko_ralenti_force: 2 };
 static mut CFG: Cfg = DEFAULT;
 static mut CFG_RELOADED: bool = false;
 static mut ONLY: Vec<String> = Vec::new();
@@ -228,7 +229,8 @@ advantage_hits = 15\nadv_size = 0.05\nadv_dy = 0.085\n# adv_duree : temps d'affi
 # vie_couleur / vie_couleur_degats / vie_couleur_fond / vie_couleur_contour : couleur en RRGGBB (ex. FFD214) ; vide = celle du modèle\n\
 # vie_w : longueur · vie_h : épaisseur · vie_bord : contour · vie_dx / vie_dy : décalage (unités du HUD : l'écran fait 1920 x 1080 ; vie_dy positif = plus haut)\n\
 # vie_relief : 1 = léger dégradé · vie_retard : images avant que la partie « dégâts » se vide\n\
-vie = 1\nvie_style = 6\nvie_pente =\nvie_nom =\nvie_couleur =\nvie_couleur_degats =\nvie_couleur_fond =\nvie_couleur_contour =\nvie_w =\nvie_h =\nvie_bord =\nvie_dx = 0\nvie_dy = 0\nvie_relief = 1\nvie_retard = 40\n\
+# vie_clignote : 1 = jauge de boss (style 6 / 8) qui clignote en blanc quand on prend un coup, 0 = non\n\
+vie = 1\nvie_style = 6\nvie_clignote = 1\nvie_pente =\nvie_nom =\nvie_couleur =\nvie_couleur_degats =\nvie_couleur_fond =\nvie_couleur_contour =\nvie_w =\nvie_h =\nvie_bord =\nvie_dx = 0\nvie_dy = 0\nvie_relief = 1\nvie_retard = 40\n\
 # vs : 1 = « VS » entre les deux jauges (à 2 joueurs) · vs_dx / vs_dy : décalage (unités du HUD, vs_dy positif = plus haut) · vs_taille : 1 = normal\n\
 vs = 1\nvs_dx = 0\nvs_dy = 0\nvs_taille = 1\n\
 # hud_layout : 1 = compteur, COUNTER, DANGER, ADVANTAGE et FOCUS dessinés dans le layout du HUD (fixes à l'écran) ; 0 = en effets (ancienne méthode)\n\
@@ -377,6 +379,7 @@ unsafe fn load_cfg() {
                     "vie_nom" => c.vie_nom = if f != 0.0 { 1 } else { 0 },
                     "vs" => c.vs = f != 0.0,
                     "hud_layout" => c.hud_layout = f != 0.0,
+                    "vie_clignote" => c.vie_clignote = f != 0.0,
                     "vs_dx" => c.vs_dx = f,
                     "vs_dy" => c.vs_dy = f,
                     "vs_taille" => c.vs_taille = f.max(0.1),
@@ -1117,6 +1120,10 @@ static mut VIE_TTL: [i32; 8] = [0; 8];
 static mut VIE_T: [u32; 8] = [0; 8];
 /// images restantes du flash blanc (jauge de boss) après un coup
 static mut VIE_FLASH: [i32; 8] = [0; 8];
+/// vie affichée par la jauge de boss : descend en douceur vers la vraie vie (comme les jauges de boss du jeu)
+static mut VIE_SHOW: [f32; 8] = [1.0; 8];
+/// durée du clignotement blanc après un coup (images), mesurée sur les jauges de boss du jeu
+const FLASH_DUR: i32 = 36;
 
 unsafe fn vie_kill(boma: *mut BattleObjectModuleAccessor, me: usize) {
     for h in VIE_H[me].iter_mut() {
@@ -1163,9 +1170,19 @@ unsafe fn vie_frame(boma: *mut BattleObjectModuleAccessor, me: usize) {
         }
     }
     if ratio < VIE_RATIO[me] - 0.0005 {
-        VIE_FLASH[me] = 8;
+        VIE_FLASH[me] = FLASH_DUR;
     } else if VIE_FLASH[me] > 0 {
         VIE_FLASH[me] -= 1;
+    }
+    // descente fluide : ~10 % de l'écart par image (mesuré sur les jauges de Master Hand / Crazy Hand)
+    let sh = &mut VIE_SHOW[me];
+    if ratio >= *sh {
+        *sh = ratio;
+    } else {
+        *sh += (ratio - *sh) * 0.1;
+        if *sh - ratio < 0.0015 {
+            *sh = ratio;
+        }
     }
     VIE_RATIO[me] = ratio;
     VIE_T[me] = VIE_T[me].wrapping_add(1);
@@ -1468,10 +1485,13 @@ unsafe fn boss_draw(bar: &mut skyline::nn::ui2d::Pane, k: usize, m: f32, w: f32,
     // vie : frontière verticale ; elle se vide du côté du portrait vers le centre.
     // Pleine, elle commence penchée comme le contour : hb_dm_c sert de bout extérieur penché de la vie
     // (dessiné après le contour extérieur hb_bk_c ; le fond garde un bout droit, caché par le contour noir).
-    let ratio = VIE_RATIO[k];
-    let col = if VIE_FLASH[k] > 0 { pal[1] } else { pal[0] };
+    let ratio = VIE_SHOW[k];
+    // après un coup : clignote en blanc (2 images blanches, 2 normales) pendant FLASH_DUR images
+    let fl = VIE_FLASH[k];
+    let blanc = c.vie_clignote && fl > 0 && ((FLASH_DUR - fl) / 2) % 2 == 1;
+    let col = if blanc { (0xff, 0xff, 0xff) } else if VIE_FLASH[k] > 0 { pal[1] } else { pal[0] };
     // style 8 : dégradé or (haut) -> orange (bas) comme le VS, sauf si vie_couleur est réglée
-    let grad = c.vie_style == 8 && c.vie_couleur < 0;
+    let grad = c.vie_style == 8 && c.vie_couleur < 0 && !blanc;
     let gt = [GOLD_TOP.0, GOLD_TOP.1, GOLD_TOP.2, 255];
     let gb = [GOLD_BOT.0, GOLD_BOT.1, GOLD_BOT.2, 255];
     let start = d_o + top + (1.0 - ratio) * w;
