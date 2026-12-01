@@ -216,7 +216,7 @@ parry_zoom = 1.3\nparry_zoom_duree = 14\n\
 advantage_hits = 15\nadv_size = 0.05\nadv_dy = 0.085\n# adv_duree : temps d'affichage d'ADVANTAGE!! en images (60 = 1 s ; 0 = comme le COUNTER)\nadv_duree = 0\n\
 # --- JAUGE DE VIE (mode Endurance seulement) ---\n\
 # La jauge est dans le layout du HUD (fixe à l'écran) ; tout son aspect se règle ici, sans retoucher le layout.\n\
-# vie : 1 = activée · vie_style : 1 = Dragon Ball FighterZ, 2 = Street Fighter, 3 = vert -> rouge, 4 = Guilty Gear Strive (biseau), 5 = Jimmles HUD (textures du mod Jimmles), 6 = jauge de boss (fine, violette, penchée, couleur unie)\n\
+# vie : 1 = activée · vie_style : 1 = Dragon Ball FighterZ, 2 = Street Fighter, 3 = vert -> rouge, 4 = Guilty Gear Strive (biseau), 5 = Jimmles HUD (textures du mod Jimmles), 6 = jauge de boss (fine, violette, penchée, couleur unie), 7 = My Hero One's Justice (jaune, cadre noir, penchée)\n\
 # vie_style 6 : vie_dx positif = vers le centre de l'écran pour les deux joueurs\n\
 # vie_pente : biseau du bout (0 = droit, 1 = 45°) · vie_nom : 1 = nom du perso dans la jauge, 0 ou vide = nom et plaque à leur place\n\
 # vie_couleur / vie_couleur_degats / vie_couleur_fond / vie_couleur_contour : couleur en RRGGBB (ex. FFD214) ; vide = celle du modèle\n\
@@ -360,7 +360,7 @@ unsafe fn load_cfg() {
                     "vs_dx" => c.vs_dx = f,
                     "vs_dy" => c.vs_dy = f,
                     "vs_taille" => c.vs_taille = f.max(0.1),
-                    "vie_style" => c.vie_style = (f as i32).clamp(1, 6),
+                    "vie_style" => c.vie_style = (f as i32).clamp(1, 7),
                     "vie_relief" => c.vie_relief = f != 0.0,
                     "vie_retard" => c.vie_retard = (f as i32).max(0),
                     "ko" => c.ko = f != 0.0,
@@ -1048,6 +1048,10 @@ unsafe fn vie_draw_hud(root: &skyline::nn::ui2d::Pane) {
         if !show || c.vie_style != 5 {
             if let Some(j) = jm.as_mut() { j.set_visible(false); }
         }
+        let mut mh = panel.find_pane_by_name_recursive("hpmha");
+        if !show || c.vie_style != 7 {
+            if let Some(j) = mh.as_mut() { j.set_visible(false); }
+        }
         if !show {
             bar.set_visible(false);
             if NAME_MOVED[k] {
@@ -1079,7 +1083,22 @@ unsafe fn vie_draw_hud(root: &skyline::nn::ui2d::Pane) {
             };
         }
         let m = VIE_M[k];
-        let w = if c.vie_w > 0.0 { c.vie_w } else if c.vie_style == 5 { 606.0 } else if c.vie_style == 6 { 536.0 } else { 400.0 };
+        let w = if c.vie_w > 0.0 { c.vie_w } else if c.vie_style == 5 { 606.0 } else if c.vie_style >= 6 { 536.0 } else { 400.0 };
+        if c.vie_style == 7 {
+            // jauge « My Hero » (conteneur hpmha) ; hpbar reste affiché (sans ses couches) pour le VS
+            bar.pos_x = VIE_BASE[k][0];
+            bar.pos_y = VIE_BASE[k][1];
+            bar.flags |= 1 << 4; // IsGlobalMatrixDirty : recalcul de la position
+            for n in ["hb_fr_r", "hb_fr_c", "hb_bk_r", "hb_bk_c", "hb_dm_r", "hb_dm_c", "hb_fl_r", "hb_fl_c"] {
+                if let Some(p) = bar.find_pane_by_name_recursive(n) { p.set_visible(false); }
+            }
+            if let Some(j) = mh {
+                mha_draw(j, k, m, w, &c);
+            }
+            vie_name(panel, bar, k, m, w, nom);
+            vs_draw(bar, k, &c);
+            continue;
+        }
         if c.vie_style == 6 {
             // la jauge de boss se place elle-même (vie_dx vers le centre) : conteneur à sa place d'origine
             bar.pos_x = VIE_BASE[k][0];
@@ -1217,6 +1236,147 @@ unsafe fn boss_draw(bar: &mut skyline::nn::ui2d::Pane, k: usize, m: f32, w: f32,
         }
     }
 }
+
+unsafe fn pic_rgba(p: &mut skyline::nn::ui2d::Pane, tl: [u8; 4], tr: [u8; 4], bl: [u8; 4], br: [u8; 4]) {
+    let pic = p.as_picture();
+    pic.vertex_colors = [tl, tr, bl, br];
+}
+
+fn rgba(c: (f32, f32, f32), k: f32, a: u8) -> [u8; 4] {
+    let s = |v: f32| (v * k).clamp(0.0, 255.0) as u8;
+    [s(c.0), s(c.1), s(c.2), a]
+}
+
+/// une couche « My Hero » : parallélogramme (rectangle + embout intérieur + embout extérieur retourné).
+/// d : le long de la jauge (+ = vers le centre de l'écran, x = m·d) ; y_up : centre vertical (unités du HUD, + = haut).
+/// xl / xr : bords haut de la couche ; run : décalage du bas vers le centre (pente) ; cols : couleur au bout extérieur / intérieur.
+unsafe fn mha_layer(cont: &mut skyline::nn::ui2d::Pane, n: &str, m: f32, xl: f32, xr: f32, run: f32, y_up: f32, h: f32,
+                    c_out: (f32, f32, f32), c_in: (f32, f32, f32), dl: f32, len: f32, top: f32, bot: f32, a: u8, outer_cap: bool) {
+    use smash::ui2d::SmashPane;
+    let col = |d: f32| {
+        let t = ((d - dl) / len.max(1.0)).clamp(0.0, 1.0);
+        (c_out.0 + (c_in.0 - c_out.0) * t, c_out.1 + (c_in.1 - c_out.1) * t, c_out.2 + (c_in.2 - c_out.2) * t)
+    };
+    let e = run / CUT_RUN;
+    if let Some(p) = cont.find_pane_by_name_recursive(&format!("hm_{}_r", n)) {
+        let (a0, z0) = (xl + run, xr);
+        if z0 - a0 > 0.25 {
+            pane_geom(p, m * (a0 + z0) / 2.0, y_up, 1.0, 1.0, z0 - a0, h);
+            let (cl, cr) = if m > 0.0 { (col(a0), col(z0)) } else { (col(z0), col(a0)) };
+            pic_rgba(p, rgba(cl, top, a), rgba(cr, top, a), rgba(cl, bot, a), rgba(cr, bot, a));
+        } else {
+            p.set_visible(false);
+        }
+    }
+    if let Some(p) = cont.find_pane_by_name_recursive(&format!("hm_{}_i", n)) {
+        if run > 0.1 && xr - xl > 0.25 {
+            let z = xr + run;
+            pane_geom(p, m * (z - e / 2.0), y_up, -m, 1.0, e, h);
+            let c = col(xr);
+            pic_rgba(p, rgba(c, top, a), rgba(c, top, a), rgba(c, bot, a), rgba(c, bot, a));
+        } else {
+            p.set_visible(false);
+        }
+    }
+    if let Some(p) = cont.find_pane_by_name_recursive(&format!("hm_{}_o", n)) {
+        if outer_cap && run > 0.1 {
+            pane_geom(p, m * (xl + e / 2.0), y_up, m, -1.0, e, h);
+            let c = col(xl);
+            // retourné verticalement : haut et bas inversés
+            pic_rgba(p, rgba(c, bot, a), rgba(c, bot, a), rgba(c, top, a), rgba(c, top, a));
+        } else {
+            p.set_visible(false);
+        }
+    }
+}
+
+unsafe fn pane_geom(p: &mut skyline::nn::ui2d::Pane, x: f32, y: f32, sx: f32, sy: f32, w: f32, h: f32) {
+    p.pos_x = x;
+    p.pos_y = y;
+    p.flags |= 1 << 4; // IsGlobalMatrixDirty
+    p.size_x = w;
+    p.size_y = h;
+    p.scale_x = sx;
+    p.scale_y = sy;
+    p.set_visible(true);
+}
+
+/// Jauge « My Hero One's Justice » (vie_style 7) : cadre noir épais (plus épais en bas et au bout intérieur),
+/// fine ligne claire, vie jaune (orangé côté portrait -> jaune vif côté centre), dégâts récents en rouge,
+/// fond sombre translucide, ombre portée, penchée vers le centre de l'écran.
+unsafe fn mha_draw(cont: &mut skyline::nn::ui2d::Pane, k: usize, m: f32, w: f32, c: &Cfg) {
+    cont.set_visible(true);
+    if MHA_BASE[k][0].is_nan() {
+        MHA_BASE[k] = [cont.pos_x, cont.pos_y];
+    }
+    cont.pos_x = MHA_BASE[k][0];
+    cont.pos_y = MHA_BASE[k][1];
+    cont.rot_z = -m * 1.85; // descend vers le centre de l'écran
+    cont.flags |= 1 << 4;
+    let h = if c.vie_h > 0.0 { c.vie_h } else { 21.0 };
+    let kk = 0.62; // pente des bouts
+    let d_o = 38.0 + c.vie_dx;
+    let y0 = 37.0 + c.vie_dy; // centre de la vie (unités du HUD, + = haut)
+    // couches du cadre (épaisseur haut, bas, bout extérieur, bout intérieur), de l'extérieur vers l'intérieur
+    let frame: [(&str, f32, f32, f32, f32, (f32, f32, f32)); 3] = [
+        ("ob", 3.5, 7.5, 10.4, 19.7, (6.0, 5.0, 8.0)),
+        ("gl", 2.1, 2.1, 2.5, 3.0, (150.0, 144.0, 136.0)),
+        ("dk", 1.0, 1.0, 1.4, 1.4, (40.0, 34.0, 28.0)),
+    ];
+    let tt: f32 = frame.iter().map(|f| f.1).sum();
+    let bb: f32 = frame.iter().map(|f| f.2).sum();
+    let eo: f32 = frame.iter().map(|f| f.3).sum();
+    let ei: f32 = frame.iter().map(|f| f.4).sum();
+    let ytop = -h / 2.0 - tt; // y vers le bas, 0 = centre de la vie
+    let ybot = h / 2.0 + bb;
+    // une couche décrite comme dans la simulation : (t, b, eo, ei) cumulés, x de -EO+eo à L+EI-ei
+    let geom = |t: f32, b: f32, e_o: f32, e_i: f32| {
+        let y1 = ytop + t;
+        let y2 = ybot - b;
+        let xl = d_o + (-eo + e_o) + kk * t;
+        let xr = d_o + (w + ei - e_i) + kk * t;
+        (xl, xr, kk * (y2 - y1), y0 - (y1 + y2) / 2.0, y2 - y1)
+    };
+    // ombre portée (forme du cadre, décalée vers le centre et vers le bas)
+    {
+        let (xl, xr, run, yc, hh) = geom(0.0, 0.0, 0.0, 0.0);
+        let z = (0.0, 0.0, 0.0);
+        mha_layer(cont, "sh", m, xl + 4.6, xr + 4.6, run, yc - 4.6, hh, z, z, 0.0, 1.0, 1.0, 1.0, 165, true);
+    }
+    let (mut t, mut b, mut e_o, mut e_i) = (0.0, 0.0, 0.0, 0.0);
+    for (n, ft, fb, feo, fei, col) in frame.iter() {
+        let (xl, xr, run, yc, hh) = geom(t, b, e_o, e_i);
+        mha_layer(cont, n, m, xl, xr, run, yc, hh, *col, *col, 0.0, 1.0, 1.0, 1.0, 255, true);
+        t += ft; b += fb; e_o += feo; e_i += fei;
+    }
+    // intérieur : fond sombre translucide, dégâts récents (rouge), vie
+    let (xl, xr, run, yc, hh) = geom(tt, bb, eo, ei);
+    let bk = match c.vie_couleur_fond { v if v >= 0 => hexc(v), _ => (22.0, 44.0, 58.0) };
+    mha_layer(cont, "bk", m, xl, xr, run, yc, hh, bk, bk, xl, w, 1.0, 1.0, 204, true);
+    let ratio = VIE_RATIO[k];
+    let trail = VIE_TRAIL[k].max(ratio);
+    let mid = xl + run / 2.0; // frontière verticale prise à mi-hauteur
+    let rouge = match c.vie_couleur_degats { v if v >= 0 => hexc(v), _ => (222.0, 6.0, 12.0) };
+    let bt = (mid + (1.0 - trail) * w).max(xl + run);
+    if trail > ratio && ratio < 1.0 {
+        mha_layer(cont, "tr", m, bt - run, xr, run, yc, hh, rouge, rouge, xl, w, 1.0, 0.75, 255, false);
+    } else {
+        mha_layer(cont, "tr", m, xr, xr, 0.0, yc, hh, rouge, rouge, xl, w, 1.0, 1.0, 255, false);
+    }
+    let (c_out, c_in) = match c.vie_couleur { v if v >= 0 => (hexc(v), hexc(v)), _ => ((252.0, 176.0, 34.0), (255.0, 238.0, 40.0)) };
+    let bf = (mid + (1.0 - ratio) * w).max(xl + run);
+    if ratio > 0.0 {
+        mha_layer(cont, "fl", m, bf - run, xr, run, yc, hh, c_out, c_in, xl, w, 1.03, 0.9, 255, false);
+    } else {
+        mha_layer(cont, "fl", m, xr, xr, 0.0, yc, hh, c_out, c_in, xl, w, 1.0, 1.0, 255, false);
+    }
+}
+
+fn hexc(v: i32) -> (f32, f32, f32) {
+    (((v >> 16) & 0xff) as f32, ((v >> 8) & 0xff) as f32, (v & 0xff) as f32)
+}
+
+static mut MHA_BASE: [[f32; 2]; 8] = [[f32::NAN; 2]; 8];
 
 /// nom du perso : dans la jauge (vie_nom = 1) ou à sa place d'origine
 unsafe fn vie_name(panel: &skyline::nn::ui2d::Pane, bar: &skyline::nn::ui2d::Pane, k: usize, m: f32, w: f32, nom: bool) {
