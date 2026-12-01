@@ -222,7 +222,7 @@ parry_zoom = 1.3\nparry_zoom_duree = 14\n\
 advantage_hits = 15\nadv_size = 0.05\nadv_dy = 0.085\n# adv_duree : temps d'affichage d'ADVANTAGE!! en images (60 = 1 s ; 0 = comme le COUNTER)\nadv_duree = 0\n\
 # --- JAUGE DE VIE (mode Endurance seulement) ---\n\
 # La jauge est dans le layout du HUD (fixe à l'écran) ; tout son aspect se règle ici, sans retoucher le layout.\n\
-# vie : 1 = activée · vie_style : 1 = Dragon Ball FighterZ, 2 = Street Fighter, 3 = vert -> rouge, 4 = Guilty Gear Strive (biseau), 5 = Jimmles HUD (textures du mod Jimmles), 6 = jauge de boss (fine, violette, penchée, couleur unie), 7 = My Hero One's Justice (jaune, cadre noir, penchée)\n\
+# vie : 1 = activée · vie_style : 1 = Dragon Ball FighterZ, 2 = Street Fighter, 3 = vert -> rouge, 4 = Guilty Gear Strive (biseau), 5 = Jimmles HUD (textures du mod Jimmles), 6 = jauge de boss (fine, violette, penchée, couleur unie), 7 = My Hero One's Justice (jaune, cadre noir, penchée), 8 = jauge de boss or / orange (comme le VS)\n\
 # vie_style 6 : vie_dx positif = vers le centre de l'écran pour les deux joueurs\n\
 # vie_pente : biseau du bout (0 = droit, 1 = 45°) · vie_nom : 1 = nom du perso dans la jauge, 0 ou vide = nom et plaque à leur place\n\
 # vie_couleur / vie_couleur_degats / vie_couleur_fond / vie_couleur_contour : couleur en RRGGBB (ex. FFD214) ; vide = celle du modèle\n\
@@ -380,7 +380,7 @@ unsafe fn load_cfg() {
                     "vs_dx" => c.vs_dx = f,
                     "vs_dy" => c.vs_dy = f,
                     "vs_taille" => c.vs_taille = f.max(0.1),
-                    "vie_style" => c.vie_style = (f as i32).clamp(1, 7),
+                    "vie_style" => c.vie_style = (f as i32).clamp(1, 8),
                     "vie_relief" => c.vie_relief = f != 0.0,
                     "vie_retard" => c.vie_retard = (f as i32).max(0),
                     "ko" => c.ko = f != 0.0,
@@ -1186,6 +1186,8 @@ fn vie_palette(c: &Cfg) -> [(u8, u8, u8); 4] {
         // jauge de boss (violet uni) : vie, flash au coup, fond, contour
         // flash au coup = même couleur que la vie (pas d'effet blanc)
         6 => [(0x96, 0x46, 0xeb), (0x96, 0x46, 0xeb), (0x12, 0x0f, 0x16), (0x03, 0x01, 0x02)],
+        // jauge de boss or / orange (couleurs du VS) : vie (dégradé, voir GOLD_*), fond brun très sombre, contour brun
+        8 => [(0xf4, 0xa4, 0x34), (0xf4, 0xa4, 0x34), (0x1c, 0x0c, 0x04), (0x2c, 0x0c, 0x00)],
         _ => [(0xff, 0xd2, 0x14), (0xf2, 0x1a, 0x14), (0x1a, 0x0f, 0x14), (0x00, 0x00, 0x00)],
     };
     [rgb_of(c.vie_couleur, p[0]), rgb_of(c.vie_couleur_degats, p[1]), rgb_of(c.vie_couleur_fond, p[2]), rgb_of(c.vie_couleur_contour, p[3])]
@@ -1195,7 +1197,7 @@ fn vie_palette(c: &Cfg) -> [(u8, u8, u8); 4] {
 fn vie_dims(c: &Cfg) -> (f32, f32, f32, bool) {
     let strive = c.vie_style == 4;
     let jim = c.vie_style == 5;
-    let boss = c.vie_style == 6;
+    let boss = c.vie_style == 6 || c.vie_style == 8;
     let h = if c.vie_h > 0.0 { c.vie_h } else if strive { 26.0 } else if jim { 32.0 } else { 14.0 };
     let b = if c.vie_bord >= 0.0 { c.vie_bord } else if strive { 5.0 } else if jim { 2.0 } else { 3.0 };
     let s = if c.vie_pente >= 0.0 { c.vie_pente } else if strive { 1.0 } else if boss { 0.87 } else { 0.0 };
@@ -1351,7 +1353,7 @@ unsafe fn vie_draw_hud(root: &skyline::nn::ui2d::Pane) {
             vs_draw(bar, k, &c);
             continue;
         }
-        if c.vie_style == 6 {
+        if c.vie_style == 6 || c.vie_style == 8 {
             // la jauge de boss se place elle-même (vie_dx vers le centre) : conteneur à sa place d'origine
             bar.pos_x = VIE_BASE[k][0];
             bar.pos_y = VIE_BASE[k][1];
@@ -1409,6 +1411,10 @@ static mut BOSS_VU: [bool; 8] = [false; 8];
 /// Coordonnées le long de la jauge (d) : 0 = centre du conteneur, + = vers le centre de l'écran (x = m·d).
 /// Panneaux : fr_r + fr_c (contour + bout intérieur), dm_c (bout extérieur du contour, retourné),
 /// bk_r + bk_c (fond), fl_r + fl_c (vie) ; dm_r inutilisé.
+/// dégradé de la vie en style 8 (mêmes couleurs que le VS)
+const GOLD_TOP: (u8, u8, u8) = (0xff, 0xbe, 0x46);
+const GOLD_BOT: (u8, u8, u8) = (0xe8, 0x84, 0x20);
+
 unsafe fn boss_draw(bar: &mut skyline::nn::ui2d::Pane, k: usize, m: f32, w: f32, h: f32, b: f32, s: f32, c: &Cfg, pal: &[(u8, u8, u8); 4]) {
     use smash::ui2d::SmashPane;
     bar.set_visible(true);
@@ -1464,11 +1470,19 @@ unsafe fn boss_draw(bar: &mut skyline::nn::ui2d::Pane, k: usize, m: f32, w: f32,
     // (dessiné après le contour extérieur hb_bk_c ; le fond garde un bout droit, caché par le contour noir).
     let ratio = VIE_RATIO[k];
     let col = if VIE_FLASH[k] > 0 { pal[1] } else { pal[0] };
+    // style 8 : dégradé or (haut) -> orange (bas) comme le VS, sauf si vie_couleur est réglée
+    let grad = c.vie_style == 8 && c.vie_couleur < 0;
+    let gt = [GOLD_TOP.0, GOLD_TOP.1, GOLD_TOP.2, 255];
+    let gb = [GOLD_BOT.0, GOLD_BOT.1, GOLD_BOT.2, 255];
     let start = d_o + top + (1.0 - ratio) * w;
     if let Some(p) = bar.find_pane_by_name_recursive("hb_dm_c") {
         if ratio > 0.0 && run > 0.1 && start < d_o + top + run * 0.5 {
             let xl = d_o + top;
             pane_set(p, m * (xl + e / 2.0), y, m, -1.0, e, h, col, false);
+            if grad {
+                // retourné verticalement : haut et bas inversés
+                pic_rgba(p, gb, gb, gt, gt);
+            }
         } else {
             p.set_visible(false);
         }
@@ -1478,6 +1492,9 @@ unsafe fn boss_draw(bar: &mut skyline::nn::ui2d::Pane, k: usize, m: f32, w: f32,
         let z = d_i + top;
         if ratio > 0.0 && z - bnd > 0.25 {
             pane_set(p, m * (bnd + z) / 2.0, y, 1.0, 1.0, z - bnd, h, col, false);
+            if grad {
+                pic_rgba(p, gt, gt, gb, gb);
+            }
         } else {
             p.set_visible(false);
         }
@@ -1486,6 +1503,9 @@ unsafe fn boss_draw(bar: &mut skyline::nn::ui2d::Pane, k: usize, m: f32, w: f32,
         if ratio > 0.0 && run > 0.1 {
             let z = d_i + bot;
             pane_set(p, m * (z - e / 2.0), y, -m, 1.0, e, h, col, false);
+            if grad {
+                pic_rgba(p, gt, gt, gb, gb);
+            }
         } else {
             p.set_visible(false);
         }
