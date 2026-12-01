@@ -133,6 +133,11 @@ struct Cfg {
     vie_pente: f32,
     /// 1 = le nom du perso dans la jauge (façon Strive) ; -1 = selon le modèle
     vie_nom: i32,
+    /// « VS » entre les deux jauges (Endurance à 2 joueurs) : décalage et taille
+    vs: bool,
+    vs_dx: f32,
+    vs_dy: f32,
+    vs_taille: f32,
     /// Endurance : à chaque stock (pas seulement la dernière), le perso à 0 PV est éjecté au ralenti, reste, puis disparaît
     ko: bool,
     ko_duree: i32,
@@ -140,7 +145,7 @@ struct Cfg {
     ko_ralenti_force: i32,
 }
 
-const DEFAULT: Cfg = Cfg { enabled: true, x: 0.04, y: 0.40, size: 0.13, side: 0, z: 1.0, quad: 6.5, min_hits: 2, linger: 60, grace: 20, grace_cpu: -1, spacing: 1.0, cpu: true, debug: false, test: false, aspect: 3.5, counter: true, counter_x: 0.10, counter_y: 0.275, counter_size: 0.11, counter_sound: true, counter_test: false, counter_duree: 92, break_hits: 15, danger_hits: 30, danger_spike: true, parry_quake: true, cutin_hits: 25, effets: true, contre: true, contre_zoom: true, parry_paralysie: 1, parry_paralysie_degats: 4.0, parry_crumple: true, parry_danger: true, parry_renvoi: true, parry_focus: true, focus_size: 0.07, focus_y: 0.275, focus_duree: 60, focus_zoom: 1.5, focus_gel: 20, focus_sombre: 0.5, focus_traits: true, parry_zoom: 1.3, parry_zoom_duree: 14, danger_size: 0.13, danger_y: 0.47, stun_hits: 15, adv_size: 0.05, adv_dy: 0.085, adv_duree: 0, vie: true, vie_dx: 0.0, vie_dy: 0.0, vie_w: -1.0, vie_h: -1.0, vie_bord: -1.0, vie_retard: 40, vie_style: 6, vie_couleur: -1, vie_couleur_degats: -1, vie_couleur_fond: -1, vie_couleur_contour: -1, vie_relief: true, vie_pente: -1.0, vie_nom: -1, ko: true, ko_duree: 180, ko_ralenti: 60, ko_ralenti_force: 2 };
+const DEFAULT: Cfg = Cfg { enabled: true, x: 0.04, y: 0.40, size: 0.13, side: 0, z: 1.0, quad: 6.5, min_hits: 2, linger: 60, grace: 20, grace_cpu: -1, spacing: 1.0, cpu: true, debug: false, test: false, aspect: 3.5, counter: true, counter_x: 0.10, counter_y: 0.275, counter_size: 0.11, counter_sound: true, counter_test: false, counter_duree: 92, break_hits: 15, danger_hits: 30, danger_spike: true, parry_quake: true, cutin_hits: 25, effets: true, contre: true, contre_zoom: true, parry_paralysie: 1, parry_paralysie_degats: 4.0, parry_crumple: true, parry_danger: true, parry_renvoi: true, parry_focus: true, focus_size: 0.07, focus_y: 0.275, focus_duree: 60, focus_zoom: 1.5, focus_gel: 20, focus_sombre: 0.5, focus_traits: true, parry_zoom: 1.3, parry_zoom_duree: 14, danger_size: 0.13, danger_y: 0.47, stun_hits: 15, adv_size: 0.05, adv_dy: 0.085, adv_duree: 0, vie: true, vie_dx: 0.0, vie_dy: 0.0, vie_w: -1.0, vie_h: -1.0, vie_bord: -1.0, vie_retard: 40, vie_style: 6, vie_couleur: -1, vie_couleur_degats: -1, vie_couleur_fond: -1, vie_couleur_contour: -1, vie_relief: true, vie_pente: -1.0, vie_nom: -1, vs: true, vs_dx: 0.0, vs_dy: 0.0, vs_taille: 1.0, ko: true, ko_duree: 180, ko_ralenti: 60, ko_ralenti_force: 2 };
 static mut CFG: Cfg = DEFAULT;
 static mut CFG_RELOADED: bool = false;
 static mut ONLY: Vec<String> = Vec::new();
@@ -182,7 +187,7 @@ counter = 1\ncounter_x = 0.10\ncounter_y = 0.275\ncounter_size = 0.11\ncounter_s
 counter_duree = 92\n\
 # break_hits : le son est joué quand un combo atteint ces nombres de coups (liste possible, ex. 15, 25, 40 ; 0 = jamais)\n\
 # son : son joué au parry et à break_hits (se_common_dizzy = étourdi après un bouclier cassé) · son_duree : 0 = joué en entier (sinon coupé après ce nombre d'images)\n\
-break_hits = 15\nson = se_common_dizzy\nson_duree = 0\n\
+break_hits = 15\nson = se_common_dizzy\nson_duree = 90\n\
 # --- DANGER ---\n\
 # son_danger : son joué quand on spike quelqu'un et à danger_hits coups (celui du final zoom de ton mod de sons)\n\
 # danger_hits : paliers où DANGER traverse l'écran + son DANGER + la caméra tremble 2 fois (vide = jamais) · danger_spike : 1 = son DANGER quand on spike\n\
@@ -218,6 +223,8 @@ advantage_hits = 15\nadv_size = 0.05\nadv_dy = 0.085\n# adv_duree : temps d'affi
 # vie_w : longueur · vie_h : épaisseur · vie_bord : contour · vie_dx / vie_dy : décalage (unités du HUD : l'écran fait 1920 x 1080 ; vie_dy positif = plus haut)\n\
 # vie_relief : 1 = léger dégradé · vie_retard : images avant que la partie « dégâts » se vide\n\
 vie = 1\nvie_style = 6\nvie_pente =\nvie_nom =\nvie_couleur =\nvie_couleur_degats =\nvie_couleur_fond =\nvie_couleur_contour =\nvie_w =\nvie_h =\nvie_bord =\nvie_dx = 0\nvie_dy = 0\nvie_relief = 1\nvie_retard = 40\n\
+# vs : 1 = « VS » entre les deux jauges (à 2 joueurs) · vs_dx / vs_dy : décalage (unités du HUD, vs_dy positif = plus haut) · vs_taille : 1 = normal\n\
+vs = 1\nvs_dx = 0\nvs_dy = 0\nvs_taille = 1\n\
 # --- KO EN ENDURANCE (toutes les stocks) ---\n\
 # ko : 1 = à 0 PV, même s'il reste des stocks, le perso est éjecté au ralenti, reste sur le terrain puis disparaît\n\
 # ko_duree : images entre le KO et la disparition (60 = 1 s) · ko_ralenti : durée du ralenti (0 = pas de ralenti) · ko_ralenti_force : 2 = 2 fois plus lent\n\
@@ -349,6 +356,10 @@ unsafe fn load_cfg() {
                     "vie_bord" if f >= 0.0 => c.vie_bord = f,
                     "vie_pente" if f >= 0.0 => c.vie_pente = f.min(3.0),
                     "vie_nom" => c.vie_nom = if f != 0.0 { 1 } else { 0 },
+                    "vs" => c.vs = f != 0.0,
+                    "vs_dx" => c.vs_dx = f,
+                    "vs_dy" => c.vs_dy = f,
+                    "vs_taille" => c.vs_taille = f.max(0.1),
                     "vie_style" => c.vie_style = (f as i32).clamp(1, 6),
                     "vie_relief" => c.vie_relief = f != 0.0,
                     "vie_retard" => c.vie_retard = (f as i32).max(0),
@@ -1001,6 +1012,24 @@ static mut VIE_BASE: [[f32; 2]; 8] = [[f32::NAN; 2]; 8];
 static mut NAME_BASE: [[f32; 2]; 8] = [[f32::NAN; 2]; 8];
 static mut NAME_MOVED: [bool; 8] = [false; 8];
 
+/// « VS » (dans le conteneur hpbar du joueur 1) : place fixe à l'écran, seulement à 2 joueurs
+unsafe fn vs_draw(bar: &mut skyline::nn::ui2d::Pane, k: usize, c: &Cfg) {
+    use smash::ui2d::SmashPane;
+    let Some(p) = bar.find_pane_by_name_recursive("hb_vs") else { return };
+    let actifs = VIE_TTL.iter().take(4).filter(|t| **t > 0).count();
+    if k != 0 || !c.vs || actifs != 2 {
+        p.set_visible(false);
+        return;
+    }
+    // position d'origine dans le layout (centre de l'écran, entre les jauges), quel que soit le décalage du conteneur
+    p.pos_x = 668.0 + c.vs_dx - (bar.pos_x - VIE_BASE[k][0]);
+    p.pos_y = 49.8 + c.vs_dy - (bar.pos_y - VIE_BASE[k][1]);
+    p.flags |= 1 << 4; // IsGlobalMatrixDirty
+    p.size_x = 100.0 * c.vs_taille;
+    p.size_y = 100.0 * c.vs_taille;
+    p.set_visible(true);
+}
+
 unsafe fn vie_draw_hud(root: &skyline::nn::ui2d::Pane) {
     use smash::ui2d::SmashPane;
     let c = CFG;
@@ -1058,6 +1087,7 @@ unsafe fn vie_draw_hud(root: &skyline::nn::ui2d::Pane) {
             bar.flags |= 1 << 4; // IsGlobalMatrixDirty : recalcul de la position
             boss_draw(bar, k, m, w, h, b, s, &c, &pal);
             vie_name(panel, bar, k, m, w, nom);
+            vs_draw(bar, k, &c);
             continue;
         }
         if c.vie_style == 5 {
@@ -1085,6 +1115,7 @@ unsafe fn vie_draw_hud(root: &skyline::nn::ui2d::Pane) {
         vie_layer(bar, "dm", if trail > ratio { xa_t } else { xc }, xc, h, cap, m, pal[1], c.vie_relief, 1.0);
         vie_layer(bar, "fl", if ratio > 0.0 { xa_f } else { xc }, xc, h, cap, m, pal[0], c.vie_relief, blink);
         vie_name(panel, bar, k, m, w, nom);
+        vs_draw(bar, k, &c);
     }
 }
 
