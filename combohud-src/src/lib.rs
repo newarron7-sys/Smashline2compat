@@ -387,6 +387,19 @@ const LOG_PATH: &str = "sd:/ultimate/combo_hud/log.txt";
 static mut LOG_LINES: u32 = 0;
 static mut LOG_STARTED: bool = false;
 
+/// journal de la jauge de vie : toujours écrit (même sans debug), quelques lignes seulement
+static mut VIE_LOGS: u32 = 0;
+unsafe fn log_vie(msg: &str) {
+    if VIE_LOGS >= 30 {
+        return;
+    }
+    VIE_LOGS += 1;
+    let d = CFG.debug;
+    CFG.debug = true;
+    log(msg);
+    CFG.debug = d;
+}
+
 unsafe fn log(msg: &str) {
     if !CFG.debug || LOG_LINES >= 600 {
         return;
@@ -873,7 +886,7 @@ unsafe fn vie_frame(boma: *mut BattleObjectModuleAccessor, me: usize) {
     }
     if !VIE_LOG[me] {
         VIE_LOG[me] = true;
-        log(&format!("jauge de vie : joueur {} PV {:.1}/{:.1}", me + 1, hp, max));
+        log_vie(&format!("jauge de vie : joueur {} PV {:.1}/{:.1}", me + 1, hp, max));
     }
     // partie « dégâts » : reste un moment puis rattrape la vie restante
     let t = &mut VIE_TRAIL[me];
@@ -1087,6 +1100,8 @@ unsafe fn pane_set(p: &mut skyline::nn::ui2d::Pane, x: f32, y: f32, sx: f32, sy:
     pic_color(p, rgb, relief, 1.0);
 }
 
+static mut BOSS_VU: [bool; 8] = [false; 8];
+
 /// Jauge de boss (vie_style 6) : parallélogramme fin penché aux deux bouts, contour noir épais aux bouts,
 /// pas de traînée : la barre se vide et clignote en blanc au coup.
 /// Coordonnées le long de la jauge (d) : 0 = centre du conteneur, + = vers le centre de l'écran (x = m·d).
@@ -1095,6 +1110,10 @@ unsafe fn pane_set(p: &mut skyline::nn::ui2d::Pane, x: f32, y: f32, sx: f32, sy:
 unsafe fn boss_draw(bar: &mut skyline::nn::ui2d::Pane, k: usize, m: f32, w: f32, h: f32, b: f32, s: f32, c: &Cfg, pal: &[(u8, u8, u8); 4]) {
     use smash::ui2d::SmashPane;
     bar.set_visible(true);
+    if !BOSS_VU[k] {
+        BOSS_VU[k] = true;
+        log_vie(&format!("jauge de boss : joueur {} m={} conteneur ({:.0},{:.0}) w={:.0} h={:.0}", k + 1, m, bar.pos_x, bar.pos_y, w, h));
+    }
     // emplacement de base (sous les noms, sur les traits rouges) + réglages
     let d_o = 38.0 + c.vie_dx;
     let y = 47.5 + c.vie_dy;
@@ -1279,11 +1298,17 @@ unsafe fn layout_draw_hook(layout: *mut skyline::nn::ui2d::Layout, draw_info: u6
     if !layout.is_null() && !(*layout).root_pane.is_null() && !(*layout).layout_name.is_null() {
         let name = std::ffi::CStr::from_ptr((*layout).layout_name);
         if name.to_bytes() == b"info_melee" {
+            if !VIE_DRAW_VU {
+                VIE_DRAW_VU = true;
+                log_vie(&format!("jauge de vie : HUD info_melee dessiné (vie = {}, style {})", CFG.vie as u8, CFG.vie_style));
+            }
             vie_draw_hud(&*(*layout).root_pane);
         }
     }
     call_original!(layout, draw_info, cmd_buffer);
 }
+
+static mut VIE_DRAW_VU: bool = false;
 
 /// début de Layout::Draw en 13.0.4 (aiguille du Training Modpack)
 const DRAW_NEEDLE: [u8; 32] = [
@@ -1304,9 +1329,9 @@ unsafe fn install_layout_hook() {
     let deja = (first & 0xfc00_0000) == 0x1400_0000 || first == LDR_X17 || (first == NOP && second == LDR_X17);
     if at == DRAW_NEEDLE || deja {
         skyline::install_hook!(layout_draw_hook);
-        log(&format!("jauge de vie : dessin du HUD détourné (0x4b620, {})", if deja { "après un autre plugin" } else { "fonction d'origine" }));
+        log_vie(&format!("jauge de vie : dessin du HUD détourné (0x4b620, {})", if deja { "après un autre plugin" } else { "fonction d'origine" }));
     } else {
-        log(&format!("jauge de vie : Layout::Draw introuvable ({:08x} {:08x}), jauge désactivée", first, second));
+        log_vie(&format!("jauge de vie : Layout::Draw introuvable ({:08x} {:08x}), jauge désactivée", first, second));
     }
 }
 
@@ -1369,6 +1394,15 @@ unsafe fn status_pre_dead_hook(fighter: &mut L2CFighterCommon) -> L2CValue {
 }
 
 static mut LAYOUT_HOOK_POSE: bool = false;
+
+/// le Training Modpack cherche les octets d'origine de Layout::Draw dans son main : s'il est installé,
+/// on attend qu'il ait fini (chargement de common) avant de détourner la fonction
+fn training_modpack_present() -> bool {
+    ["sd:/atmosphere/contents/01006A800016E000/romfs/skyline/plugins/libtraining_modpack.nro",
+     "sd:/atmosphere/contents/01006a800016e000/romfs/skyline/plugins/libtraining_modpack.nro"]
+        .iter()
+        .any(|p| std::path::Path::new(p).exists())
+}
 
 fn nro_hook(info: &skyline::nro::NroInfo) {
     if info.name == "common" {
@@ -2247,5 +2281,13 @@ pub fn main() {
     }
     skyline::install_hooks!(notify_log_event_collision_hit, hit_absolute_hook, hit_absolute_joint_hook, set_shield_type_hook);
     skyline::nro::add_hook(nro_hook).ok();
+    unsafe {
+        if training_modpack_present() {
+            log_vie("jauge de vie : Training Modpack présent, dessin du HUD détourné au chargement de common");
+        } else {
+            LAYOUT_HOOK_POSE = true;
+            install_layout_hook();
+        }
+    }
     Agent::new("fighter").on_line(Main, fighter_frame).install();
 }
